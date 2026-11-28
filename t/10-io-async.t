@@ -106,6 +106,23 @@ subtest 'an error is thrown in its turn' => sub {
     is \@seen, [1], 'after the one before it';
 };
 
+subtest 'an error met with results before it, in the flush' => sub {
+    # All three wait until the flush, as there's room for ten; the first
+    # is slowest, so the stage takes all three at once, the failure
+    # after two results, and throws it on its next turn. The two are
+    # lost with the run: a flush can't give values and then die
+    # (Ekorn-Pipeline 2026-0061). In a step, they'd have gone on first.
+    my @seen;
+    my $block = sub ($x) {
+        my $f = after($x == 1 ? 0.05 : 0.01);
+        return $x == 3 ? $f->then_fail("bad 3\n") : $f->then_done($x);
+    };
+    my $pipeline
+        = Ekorn::Pipeline->new(in_futures(10, $block), peek { push @seen, $_ });
+    like dies { $pipeline->(1 .. 3) }, qr( bad\ 3 )x, 'thrown';
+    is \@seen, [], 'the results before it lost with the run, as a flush\'s are';
+};
+
 subtest 'a stop in the block, after an await' => sub {
     my $block = async sub ($x) {
         await after(0.01);

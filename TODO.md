@@ -11,13 +11,13 @@ Ekorn-Pipeline's branch `experiment/2026-0064-future-stages`, with its
 decisions in Ekorn-Pipeline's record
 `docs/changes/2026-0064-future-stages.md`. Before a first release:
 
-1. **The CI green on every job,** Windows included, on `develop`.
-2. **Coverage,** with floors in a `scripts/coverage`, as Ekorn's.
-3. **`docs/MAINTAINING.md`'s release steps** tried once with `minil
+1. **The CI green on every job,** Windows included, on `develop`,
+   with coverage's job too.
+2. **`docs/MAINTAINING.md`'s release steps** tried once with `minil
    dist`, and the tarball's files read, before anything goes to CPAN.
-4. **Branch protection on `main`,** as Ekorn-Pipeline's: a GitHub
+3. **Branch protection on `main`,** as Ekorn-Pipeline's: a GitHub
    setting, so Iain's to agree.
-5. **A perlbrew library** for its modules from CPAN, if Iain agrees,
+4. **A perlbrew library** for its modules from CPAN, if Iain agrees,
    rather than the scratchpad's.
 
 **Why:** a first release on CPAN can't be taken back, and the practice

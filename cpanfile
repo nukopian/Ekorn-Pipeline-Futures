@@ -28,6 +28,7 @@ on test => sub {
 };
 
 on develop => sub {
+    requires 'Devel::Cover';
     requires 'Minilla';
     requires 'Perl::Critic';
     requires 'Perl::Tidy';

@@ -109,10 +109,26 @@ jobs:
       - name: perltidy
         run: |
           status=0
-          for f in $(git ls-files 'lib/*.pm' 't/*.t'); do
+          for f in $(git ls-files 'lib/*.pm' 't/*.t' 'scripts/coverage'); do
             perltidy "$f" | diff -u "$f" - || status=1
           done
           exit $status
+
+  # The tests under Devel::Cover, on Perl 5.36, the floor, with the loops
+  # and clients the tests recommend, failing if the coverage of lib/
+  # falls below the floors in scripts/coverage.
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shogo82148/actions-setup-perl@eebc5c886de14ebbfcd2493d49a12007d2c30477 # v1.44.5
+        with:
+          perl-version: "5.36"
+          install-modules-with: cpanm
+          install-modules-args: --with-develop --with-recommends
+      - name: coverage
+        run: scripts/coverage
 
   # Secrets in any commit, not only the latest: betterleaks over the
   # whole history, checked against its published SHA-256 before it's

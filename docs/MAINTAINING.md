@@ -16,6 +16,14 @@ distribution's name in place of Ekorn-Pipeline's. What differs:
 
   A test needing a loop or a client skips without it; its modules are
   `cpanfile`'s test recommends.
+- **Coverage** has floors in `scripts/coverage`, all at 100%, run with
+  the loops and clients on `@INC` and Ekorn's working copy first, as the
+  library has an older Ekorn::Pipeline installed:
+
+  ```sh
+  perlbrew exec --with perl-5.36.3@ekorn-pipeline scripts/coverage -I../Ekorn-Pipeline/lib
+  ```
+
 - **There are no generated manuals** and no `xt/` yet.
 
 When it stands alone, this file takes its own steps.

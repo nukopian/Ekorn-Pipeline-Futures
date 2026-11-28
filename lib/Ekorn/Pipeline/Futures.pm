@@ -128,9 +128,9 @@ sub in_futures ($n, $block, %options) {
 
         # Wait for a job that may go on: the oldest, ordered; otherwise,
         # any, by a new one of the oldest's kind, made ready by the first
-        # of them to be.
+        # of them to be. It's called only with jobs pending.
         my $wait = sub () {
-            return                                  if $next_ready->() || !@pending;
+            return                                  if $next_ready->();
             return $wait_on->($pending[0]{awaited}) if $ordered;
             my $any = $pending[0]{awaited}->AWAIT_CLONE;
             for my $job (grep { !$is_ready->($_) } @pending) {
@@ -300,7 +300,10 @@ above. L<Mojo::UserAgent> needs nothing.
 
 A failed Future, or a rejected promise, is thrown in its turn, after
 the results before it, with its failure as it was; so is an error the
-block throws before it gives anything. A L<Ekorn::Pipeline::Stop> in
+block throws before it gives anything. Once the input has run out,
+though, what's left is given by the stage's flush, which can't give
+results and then die: a failure met there loses the results taken
+with it, as any flush's are (Ekorn-Pipeline's roadmap 2026-0061). A L<Ekorn::Pipeline::Stop> in
 the block, before or after an C<await>, stops the run in its turn, with
 its values. A stop after the stage, or a run ended from outside, such
 as by L<Ekorn::Pipeline::Iterator/finish>, cancels what's in flight

@@ -163,6 +163,27 @@ subtest 'splitting, stopping and dying around it' => sub {
         'an error before any Future';
 };
 
+subtest 'what is and isn\'t awaited' => sub {
+    my $object = bless {name => 'not awaitable'}, 'Some::Object';
+    is [Ekorn::Pipeline->new(in_futures(2, sub { $object }))->(1)], [$object],
+        'an object without await\'s methods is a result, as it is';
+    like dies {
+        in_futures(undef, sub { 1 })
+    }, qr( Expected\ a\ number\ in\ flight )x, 'no number at all';
+};
+
+subtest 'a failure met in the flush, after results' => sub {
+    my @seen;
+    my $failing = Ekorn::Pipeline->new(
+        in_futures(
+            10, sub ($x) { $x == 3 ? Future->fail("bad 3\n") : Future->done($x) },
+        ),
+        peek { push @seen, $_ },
+    );
+    like dies { $failing->(1 .. 3) }, qr( bad\ 3 )x, 'thrown';
+    is \@seen, [1, 2], 'after the results before it';
+};
+
 subtest 'what nothing can make ready' => sub {
     like dies {
         Ekorn::Pipeline->new(in_futures(2, sub { Future->new }))->(1 .. 3)
@@ -173,6 +194,17 @@ subtest 'what nothing can make ready' => sub {
         Ekorn::Pipeline->new(in_futures_any(2, sub { Future->new }))->(1 .. 3)
     },
         qr( still\ waiting\ after\ its\ wait )x, 'unordered too';
+};
+
+subtest 'something whose wait returns, still waiting' => sub {
+    # As a Mojo::Promise's does, inside its own running loop, of which
+    # the stage asks only a Mojo::Promise.
+    is [Ekorn::Pipeline->new(in_futures(2, sub ($x) { Waits::Never->new }))->()
+    ], [], 'not called for no values';
+    like dies {
+        Ekorn::Pipeline->new(in_futures(2, sub ($x) { Waits::Never->new }))->(1)
+    },
+        qr( still\ waiting\ after\ its\ wait )x, 'its own message';
 };
 
 subtest 'nested in itself' => sub {
@@ -186,3 +218,15 @@ subtest 'nested in itself' => sub {
 };
 
 done_testing;
+
+
+# Something await could take, whose wait returns at once, still waiting.
+package Waits::Never {    ## no critic (Modules::ProhibitMultiplePackages)
+    sub new            ($class)          { return bless {}, $class }
+    sub AWAIT_IS_READY ($self)           { return 0 }
+    sub AWAIT_ON_READY ($self, $cb)      { return }
+    sub AWAIT_GET      ($self)           { die "not ready\n" }
+    sub AWAIT_WAIT     ($self)           { return }
+    sub AWAIT_CLONE    ($self)           { return Waits::Never->new }
+    sub AWAIT_DONE     ($self, @results) { return }
+}
