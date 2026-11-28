@@ -1,0 +1,36 @@
+requires 'perl', '5.036';
+requires 'Carp';
+requires 'Exporter';
+requires 'Scalar::Util';
+requires 'experimental';
+
+# kept_origin and gives, so each result says where it came from
+# (Ekorn-Pipeline's 2026-0060). A v0.6.0 may change what stages rely on.
+requires 'Ekorn::Pipeline', '>= v0.5.0, < v0.6.0';
+
+# What a block gives is awaited through the methods Future::AsyncAwait's
+# await uses; Future wraps a block's plain results, and its failures.
+# Tried with Future 0.54; no earlier version has been.
+requires 'Future';
+
+on test => sub {
+    requires 'Test2::V0';
+    requires 'Test2::Plugin::NoWarnings';
+
+    # What callers bring: loops, clients and async subs. Each test
+    # needing one skips without it.
+    recommends 'Future::AsyncAwait';
+    recommends 'IO::Async';
+    recommends 'Net::Async::HTTP';
+    recommends 'Net::Async::HTTP::Server';
+    recommends 'Mojolicious';
+    recommends 'Future::Mojo';
+};
+
+on develop => sub {
+    requires 'Minilla';
+    requires 'Perl::Critic';
+    requires 'Perl::Tidy';
+    requires 'Pod::Markdown::Github';
+    requires 'Software::License';
+};

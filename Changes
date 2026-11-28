@@ -1,0 +1,11 @@
+Revision history for Ekorn-Pipeline-Futures
+
+Unreleased
+
+    Stages that wait on Futures and promises, for concurrent I/O.
+
+    - in_futures and in_futures_any: a block for each value, giving
+      what Future::AsyncAwait's await takes, such as an IO::Async
+      Future or a Mojo::Promise, with up to $n in flight; results in
+      the order the values came, or as they're ready (Ekorn-Pipeline
+      2026-0064).

@@ -1,0 +1,7 @@
+# betterleaks' rules: its defaults, with no allowlist yet.
+#
+# betterleaks loads this only when told to, so every scan names it:
+#   betterleaks git --config .betterleaks.toml --redact --no-banner .
+
+[extend]
+useDefault = true
