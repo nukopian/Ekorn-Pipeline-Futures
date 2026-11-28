@@ -82,8 +82,8 @@ programming language system itself.
 
 =head2 Acknowledgements
 
-Written by Iain Campbell with Claude (Anthropic's Claude Opus 5.5),
-which prototyped the stages, wrote the module, its tests and its
-documentation, and tried them on Windows.
+Designed and created by Iain Campbell, in collaboration with Claude,
+Anthropic's AI model. Claude prototyped the stages, wrote the module,
+its tests and its documentation, and tried them on Windows.
 
 =cut
