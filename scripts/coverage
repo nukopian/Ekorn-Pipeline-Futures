@@ -6,10 +6,10 @@
 # the tests recommend on @INC, or the tests needing them skip, and
 # coverage falls:
 #
-#   perlbrew exec --with perl-5.36.3@ekorn-pipeline scripts/coverage -I../Ekorn-Pipeline/lib
+#   perlbrew exec --with perl-5.36.3@ekorn-pipeline-futures scripts/coverage
 #
 # Its arguments go to prove, so a working copy of Ekorn-Pipeline can come
-# before any Ekorn::Pipeline the library has installed.
+# first, with -I../Ekorn-Pipeline/lib, to try a change to it.
 #
 # cover_db is emptied first because Devel::Cover adds each run to what's
 # there, so coverage from tests since removed would count.
@@ -48,7 +48,7 @@ my %total;
 for my $file (grep { m( \A lib/ )x } keys %$summary) {
     for my $criterion (keys %FLOOR) {
         my $counts = $summary->{$file}{$criterion} or next;
-        $total{$criterion}{$_} += $counts->{$_} for qw(covered total);
+        $total{$criterion}{$_} += $counts->{$_} // 0 for qw(covered total);
     }
 }
 for my $counts (values %total) {

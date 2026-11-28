@@ -29,9 +29,21 @@ on test => sub {
 
 on develop => sub {
     requires 'Devel::Cover';
+    # The version that writes META.json, which Minilla names in it, so
+    # that it doesn't change with the library that built it.
+    requires 'JSON::PP', '4.18';
     requires 'Minilla';
     requires 'Perl::Critic';
     requires 'Perl::Tidy';
+    requires 'Pod::Coverage';
     requires 'Pod::Markdown::Github';
     requires 'Software::License';
+    requires 'Test::Spellunker', 'v0.2.2';
+
+    # What Minilla's release tests, which minil dist writes into the
+    # tarball, skip without.
+    requires 'Test::CPAN::Meta';
+    requires 'Test::MinimumVersion::Fast';
+    requires 'Test::PAUSE::Permissions';
+    requires 'Test::Pod', '1.41';
 };

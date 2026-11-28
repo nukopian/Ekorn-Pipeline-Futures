@@ -15,4 +15,4 @@ manage_changes = false
 
 # Files for the maintainers, not for CPAN.
 [FileGatherer]
-exclude_match = ['^CLAUDE\.md$', '^TODO\.md$', '^docs/']
+exclude_match = ['^CLAUDE\.md$', '^TODO\.md$', '^docs/', '^scripts/']

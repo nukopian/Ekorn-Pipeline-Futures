@@ -33,9 +33,12 @@
       },
       "develop" : {
          "requires" : {
+            "Devel::Cover" : "0",
+            "JSON::PP" : "4.18",
             "Minilla" : "0",
             "Perl::Critic" : "0",
             "Perl::Tidy" : "0",
+            "Pod::Coverage" : "0",
             "Pod::Markdown::Github" : "0",
             "Software::License" : "0",
             "Test::CPAN::Meta" : "0",

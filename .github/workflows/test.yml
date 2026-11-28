@@ -109,7 +109,7 @@ jobs:
       - name: perltidy
         run: |
           status=0
-          for f in $(git ls-files 'lib/*.pm' 't/*.t' 'scripts/coverage'); do
+          for f in $(git ls-files 'lib/*.pm' 't/*.t' 'xt/*.t' 'scripts/coverage'); do
             perltidy "$f" | diff -u "$f" - || status=1
           done
           exit $status
@@ -129,6 +129,8 @@ jobs:
           install-modules-args: --with-develop --with-recommends
       - name: coverage
         run: scripts/coverage
+      - name: the POD's spelling, as Minilla's release test checks it
+        run: prove -l xt
 
   # Secrets in any commit, not only the latest: betterleaks over the
   # whole history, checked against its published SHA-256 before it's

@@ -303,7 +303,7 @@ the results before it, with its failure as it was; so is an error the
 block throws before it gives anything. Once the input has run out,
 though, what's left is given by the stage's flush, which can't give
 results and then die: a failure met there loses the results taken
-with it, as any flush's are (Ekorn-Pipeline's roadmap 2026-0061). A L<Ekorn::Pipeline::Stop> in
+with it, as any flush's are (Ekorn-Pipeline's 2026-0061). A L<Ekorn::Pipeline::Stop> in
 the block, before or after an C<await>, stops the run in its turn, with
 its values. A stop after the stage, or a run ended from outside, such
 as by L<Ekorn::Pipeline::Iterator/finish>, cancels what's in flight

@@ -27,9 +27,11 @@ with its own roadmap. Until then, these differ from the practice:
   record, `docs/changes/2026-0064-future-stages.md`, beside this working
   copy. A decision about this distribution is settled there, as one of
   that record's, and work follows it.
-- **`TODO.md` here holds this distribution's next steps,** as the
-  practice says, read at the start of a session in this repository and
-  at the start of one in Ekorn-Pipeline that works on it.
+- **No `TODO.md` here either.** The next steps are the plan in that
+  record, with what's done under its "What happened", where Iain
+  decided on 2026-11-28 they'd be kept, rather than a second list here
+  that could drift from it. Read that record at the start of a session
+  that works on this distribution.
 - **The prototype** this grew from is on Ekorn-Pipeline's branch
   `experiment/2026-0064-future-stages`, whose README has what was found.
 - **Ekorn-Pipeline's rules apply here** where they're about Perl, tests,
@@ -56,8 +58,10 @@ When Iain says it stands alone, it takes a `ROADMAP.md`, records and a
   README is `README.pod`, `Changes` keeps an "Unreleased" heading, and a
   release does its own git steps, as Ekorn's `docs/MAINTAINING.md` says.
 - **Run everything with the library named,** never `perlbrew switch` or
-  `use`. Its modules from CPAN aren't in a perlbrew library yet;
-  installing them in one is Iain's to agree.
+  `use`: `perlbrew exec --with perl-5.36.3@ekorn-pipeline-futures ...`.
+  Iain made a library of that name for each Perl Ekorn uses, 5.36.3,
+  5.38.5, 5.40.5, 5.42.3 and 5.44.0, each with this `cpanfile`'s
+  modules, its develop and recommended ones included.
 
 ## Tests
 

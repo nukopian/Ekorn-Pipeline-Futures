@@ -3,6 +3,10 @@
 /Ekorn-Pipeline-Futures-*/
 /Ekorn-Pipeline-Futures-*.tar.gz
 
+# Module::Build::Tiny's build output, as when cpanm installs from here
+/Build
+/_build_params
+
 # ExtUtils::MakeMaker's build output
 /blib/
 /_eumm/
