@@ -163,6 +163,18 @@ subtest 'splitting, stopping and dying around it' => sub {
         'an error before any Future';
 };
 
+subtest 'what nothing can make ready' => sub {
+    like dies {
+        Ekorn::Pipeline->new(in_futures(2, sub { Future->new }))->(1 .. 3)
+    },
+        qr( Can't\ wait\ for\ a\ result:\ it\ was\ still\ waiting\ after\ its\ wait )x,
+        'a plain Future no one makes ready: its own message';
+    like dies {
+        Ekorn::Pipeline->new(in_futures_any(2, sub { Future->new }))->(1 .. 3)
+    },
+        qr( still\ waiting\ after\ its\ wait )x, 'unordered too';
+};
+
 subtest 'nested in itself' => sub {
     my $inner = Ekorn::Pipeline->new(in_futures(2, \&done_times_ten));
     is [

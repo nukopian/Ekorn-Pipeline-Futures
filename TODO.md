@@ -12,16 +12,12 @@ decisions in Ekorn-Pipeline's record
 `docs/changes/2026-0064-future-stages.md`. Before a first release:
 
 1. **The CI green on every job,** Windows included, on `develop`.
-2. **The message for something that can't become ready.** A plain
-   Future tied to no loop, still waiting after its wait, croaks "its
-   event loop is already running", which isn't why. D2's wording covers
-   both cases, so a change is a decision for Iain in the record.
-3. **Coverage,** with floors in a `scripts/coverage`, as Ekorn's.
-4. **`docs/MAINTAINING.md`'s release steps** tried once with `minil
+2. **Coverage,** with floors in a `scripts/coverage`, as Ekorn's.
+3. **`docs/MAINTAINING.md`'s release steps** tried once with `minil
    dist`, and the tarball's files read, before anything goes to CPAN.
-5. **Branch protection on `main`,** as Ekorn-Pipeline's: a GitHub
+4. **Branch protection on `main`,** as Ekorn-Pipeline's: a GitHub
    setting, so Iain's to agree.
-6. **A perlbrew library** for its modules from CPAN, if Iain agrees,
+5. **A perlbrew library** for its modules from CPAN, if Iain agrees,
    rather than the scratchpad's.
 
 **Why:** a first release on CPAN can't be taken back, and the practice

@@ -174,9 +174,14 @@ subtest 'inside a running loop' => sub {
             Mojo::IOLoop->stop;
         });
         Mojo::IOLoop->start;
-        like $error,
-            qr( Can't\ wait\ for\ a\ result:\ its\ event\ loop\ is\ already\ running )x,
-            "$kind: croaks";
+        # A Mojo::Promise's loop is asked, so it's known to be running; a
+        # Future::Mojo is a Future the stage can't see into, so it's
+        # still waiting after its wait (D2, as amended).
+        my $want
+            = $kind eq 'Mojo::Promise'
+            ? qr( Can't\ wait\ for\ a\ result:\ its\ event\ loop\ is\ already\ running )x
+            : qr( Can't\ wait\ for\ a\ result:\ it\ was\ still\ waiting\ after\ its\ wait )x;
+        like $error, $want, "$kind: croaks";
     }
 };
 

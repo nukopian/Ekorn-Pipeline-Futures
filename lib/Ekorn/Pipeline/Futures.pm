@@ -108,16 +108,21 @@ sub in_futures ($n, $block, %options) {
         # at once, warning, still waiting, so the run would spin. So a
         # Mojo::Promise's loop is asked first, and what's still waiting
         # after any other croaks, naming why. IO::Async's runs again.
+        # Two messages (D2, as amended): one for a loop known to be
+        # running, and one for what's still waiting after its wait, for
+        # which the stage can't tell why.
         my $running = q(Can't wait for a result: its event loop is already running, )
             . 'and a pipeline runs synchronously inside it';
+        my $waiting = q(Can't wait for a result: it was still waiting after its wait, )
+            . 'as no event loop ran for it, or its loop was already running';
         my $wait_on = sub ($awaited) {
             croak $running if $awaited->can('ioloop') && $awaited->ioloop->is_running;
             try { $awaited->AWAIT_WAIT }
             catch ($e) {
                 # Its own failure, taken in its turn, unless it's still waiting.
-                croak $running unless $awaited->AWAIT_IS_READY;
+                croak $waiting unless $awaited->AWAIT_IS_READY;
             }
-            croak $running unless $awaited->AWAIT_IS_READY;
+            croak $waiting unless $awaited->AWAIT_IS_READY;
             return;
         };
 
@@ -317,8 +322,13 @@ The block wasn't code.
 =item Can't wait for a result: its event loop is already running, and a pipeline runs synchronously inside it
 
 The stage was run inside a callback of the loop it would have to run
-to wait, as in a Mojolicious app's request handler; or what the block
-gave was still waiting after its wait.
+to wait, as in a Mojolicious app's request handler.
+
+=item Can't wait for a result: it was still waiting after its wait, as no event loop ran for it, or its loop was already running
+
+What the block gave was still waiting after the stage waited on it:
+it's tied to no loop that can run, such as a plain L<Future> no one
+will make ready, or its loop was running and couldn't say so.
 
 =back
 
