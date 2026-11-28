@@ -34,4 +34,21 @@ distribution's name in place of Ekorn-Pipeline's. What differs:
 
 - **There are no generated manuals** and no `xt/` yet.
 
+- **Minilla builds from what git tracks.** `minil build` and `minil
+  dist` gather the files `git ls-files` lists, so a new test or module
+  isn't in the tarball, nor in `META.json`'s view, until it's committed,
+  or at least added: commit, then build, then read the tarball.
+- **`minil build` points the README's CI badge at the branch it's run
+  on,** `develop` usually. Put it back to `branch=main`, as the
+  published README shows the release's, before committing `README.md`.
+- **Installed in other libraries:** Iain had the distribution installed
+  in the `ekorn-pipeline` and `dbix-squirrel-2` libraries, from this
+  working copy, before its first release. Until then, install it there
+  again after a change, from a clean, committed working copy, and tell
+  DBIx-Squirrel's session:
+
+  ```sh
+  perlbrew exec --with perl-5.36.3@dbix-squirrel-2 cpanm -n --reinstall .
+  ```
+
 When it stands alone, this file takes its own steps.
