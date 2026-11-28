@@ -78,5 +78,4 @@ programming language system itself.
 ## Acknowledgements
 
 Designed and created by Iain Campbell, in collaboration with Claude,
-Anthropic's AI model. Claude prototyped the stages, wrote the module,
-its tests and its documentation, and tried them on Windows.
+Anthropic's AI model.
