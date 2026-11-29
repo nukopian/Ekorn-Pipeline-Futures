@@ -96,6 +96,11 @@ gives something that will be ready in one second, and `await` waits
 for it. Calling `look_up` doesn't wait, though. It hands back a
 *Future* at once: a promise of the answer to come.
 
+`use Ekorn::Pipeline::Futures qw(in_futures)` imports the stage. Both
+stages are imported by default, so `qw(in_futures)` isn't needed, but
+this guide names what each program uses, so you can see where every
+name comes from.
+
 `in_futures(3, \&look_up)` is the stage. For each name, it calls
 `look_up` and keeps the Future it gets. The 3 says how many can be
 waiting at once. When it can't start any more, the stage runs the loop
@@ -109,19 +114,34 @@ first.
 
 **What can go wrong**
 
-`in_futures` isn't exported unless you ask for it. Leave
-`qw(in_futures)` off the `use` line, and the program dies when it
-reaches the stage:
+Waiting with `sleep` in place of `await` is the easiest mistake to
+make. `sleep` stops the whole program, the stage included, so nothing
+else can happen while it waits. The look-ups run one after another,
+and there's no warning:
 
 ```perl
 use v5.36;
-use Ekorn::Pipeline::Futures;    # no qw(in_futures)
+use Future::AsyncAwait;
+use Time::HiRes qw(time);
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
 
-eval { in_futures(3, sub ($name) {"found $name"}) };
-print $@;    # Undefined subroutine &main::in_futures called at ...
+# A mistake: sleep stops the whole program, so nothing else can run.
+async sub look_up ($name) {
+    sleep 1;
+    return "found $name";
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(3, \&look_up));
+my $started  = time;
+my @found    = $pipeline->(qw(Abba Blur Cream));
+printf "%d found in %.0f s\n", scalar @found, time - $started;    # 3 found in 3 s
 ```
 
-The fix is to name each stage you use, as the program above does.
+The fix is to wait only with `await`, on something the loop runs: a
+timer, a web request, or anything else your loop's libraries give you.
+The same goes for any call that waits by itself, such as an ordinary
+`LWP::UserAgent` request: it holds up every other look-up.
 
 **Where next**
 
@@ -400,8 +420,8 @@ say for $pipeline->(qw(Abba Blur Cream));
 passes each result on as soon as it's ready. Blur finishes first, so
 its result comes first.
 
-Notice the import: `qw(in_futures_any)`. Each stage is imported by its
-own name.
+The `use` line names it, `qw(in_futures_any)`, as this program uses
+no other.
 
 **What can go wrong**
 

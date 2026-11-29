@@ -29,8 +29,11 @@ use Ekorn::Pipeline::Errors  ();
 use Ekorn::Pipeline::Gather  qw(gather);
 use Ekorn::Pipeline::Stop    ();
 
-our $VERSION   = 'v0.1.0';
-our @EXPORT_OK = qw(in_futures in_futures_any);
+our $VERSION = 'v0.1.0';
+
+# Its whole purpose is its two stages, so both are exported by default,
+# as Stop and Gather are (Ekorn-Pipeline's 2026-0064, D12).
+our @EXPORT = qw(in_futures in_futures_any);    ## no critic (Modules::ProhibitAutomaticExportation)
 
 # Croak at the line that called Ekorn::Pipeline.
 our @CARP_NOT = @Ekorn::Pipeline::Errors::INTERNAL;
@@ -249,7 +252,14 @@ the original of the value that result was made from.
 
 =head1 FUNCTIONS
 
-Nothing is exported by default.
+Both are exported by default. To name what you import, as the how-to
+does:
+
+    use Ekorn::Pipeline::Futures qw(in_futures);
+
+To keep them out of your namespace:
+
+    use Ekorn::Pipeline::Futures ();
 
 =head2 in_futures
 

@@ -10,6 +10,9 @@ Unreleased
       Future or a Mojo::Promise, with up to $n in flight; results in
       the order the values came, or as they're ready (Ekorn-Pipeline
       2026-0064).
+    - Both stages are exported by default, as Ekorn::Pipeline's Stop and
+      gather are; an empty import list keeps them out (Ekorn-Pipeline
+      2026-0064, D12).
     - What a block gives that's still waiting after the stage waited on
       it croaks saying so, apart from a loop known to be running, which
       has its own message (Ekorn-Pipeline 2026-0064, D2).
