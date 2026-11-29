@@ -60,15 +60,24 @@ sub _awaitable ($thing) {
 # As in_futures, passing each value's results on as soon as they're
 # ready, so one slow value holds up none of the rest.
 sub in_futures_as_ready ($n, $block, %options) {
-    return in_futures($n, $block, %options, ordered => 0);
+    return _in_futures($n, $block, 0, %options);
 }
 
 
 sub in_futures ($n, $block, %options) {
+    return _in_futures($n, $block, 1, %options);
+}
+
+
+# Both: ordered, or as ready, which is the stage's to say, not an
+# option; and they take none, so one given croaks, rather than being
+# ignored (2026-0064's D17).
+sub _in_futures ($n, $block, $ordered, %options) {
     croak 'Expected a number in flight of 1 or more'
         unless defined $n && $n =~ m( \A [1-9] \d* \z )x;
     croak 'Expected a code reference' unless ref $block eq 'CODE';
-    my $ordered = $options{ordered} // 1;
+    my($option) = sort keys %options;
+    croak "Expected no option $option" if defined $option;
 
     return gather {
         my @pending;    # jobs not yet passed on, in the order values came
@@ -163,43 +172,51 @@ sub in_futures ($n, $block, %options) {
             return;
         };
 
-        # Take the ready jobs that may go on: their results, and a
-        # stop's. A failure stops the taking; it's thrown once nothing
-        # taken before it is left to pass on.
-        my $take = sub () {
-            my @results;
+        # Take the ready jobs that may go on, adding their results to
+        # @$results, which a flush's takes share; a stop carries all of
+        # them (2026-0064's D15), and one that isn't an array carries
+        # none, as in Ekorn (D16). A failure stops the taking; it's
+        # thrown once nothing this take took is left to pass on. In a
+        # flush, what earlier takes took is lost with it, as a flush
+        # can't pass values on and then die (Ekorn-Pipeline's 2026-0061).
+        my $take = sub ($results) {
+            my $before = @$results;
             while (my $job = $next_ready->()) {
                 my($failed, $e, @got);
                 try { @got = $job->{awaited}->AWAIT_GET }
                 catch ($caught) { ($failed, $e) = (1, $caught) }
-                return @results if $failed && @results;
+                return if $failed && @$results > $before;
                 @pending = grep { $_ != $job } @pending;
                 @ready   = grep { $_ != $job } @ready;
                 if ($failed) {
                     $cancel->();
-                    Ekorn::Pipeline::Stop->throw(
-                        @results,
-                        $job->{origin}->gives(@$e[1 .. $#$e]),
-                    ) if $e isa 'Ekorn::Pipeline::Stop';
+                    if ($e isa 'Ekorn::Pipeline::Stop') {
+                        my $carried = eval { [@$e[1 .. $#$e]] } // [];
+                        Ekorn::Pipeline::Stop->throw(
+                            @$results,
+                            $job->{origin}->gives(@$carried),
+                        );
+                    }
                     die ref $e ? $e : $e =~ s( $HERE )(\n)xr;    ## no critic (ErrorHandling::RequireCarping): the block's error as it was
                 }
-                push @results, $job->{origin}->gives(@got);
+                push @$results, $job->{origin}->gives(@got);
             }
-            return @results;
+            return;
         };
 
         my $step = sub ($value) {
             $start->($value);
             # Wait while as many are in flight as may be, and none may go on.
             $wait->() while @pending >= $n && !$next_ready->();
-            return $take->();
+            $take->(\my @results);
+            return @results;
         };
 
         my $flush = sub () {
             my @results;
             while (@pending) {
                 $wait->();
-                push @results, $take->();
+                $take->(\@results);
             }
             return @results;
         };
@@ -274,7 +291,9 @@ To keep them out of your namespace:
 
 Calls C<$block> for each value, with the value as its argument and in
 C<$_>, and passes on what it gives, once it's ready, in the order the
-values came. At most C<$n> are pending, not yet passed on, at once:
+values came. What it gives is awaited if it's one thing C<await>
+takes; anything else, several things included, is its results, at
+once. It takes no options: one given croaks. At most C<$n> are pending, not yet passed on, at once:
 those in flight, and those that are ready but wait for an earlier one.
 So one slow value, ordered, leaves the rest idle once C<$n> are
 pending; L</in_futures_as_ready> goes round it.
@@ -324,12 +343,20 @@ the results before it, with its failure as it was; so is an error the
 block throws before it gives anything. Once the input has run out,
 though, what's left is given by the stage's flush, which can't give
 results and then die: a failure met there loses the results taken
-with it, as any flush's are (Ekorn-Pipeline's 2026-0061). A L<Ekorn::Pipeline::Stop> in
-the block, before or after an C<await>, stops the run in its turn, with
-its values. A stop after the stage, or a run ended from outside, such
-as by L<Ekorn::Pipeline::Iterator/finish>, cancels what's in flight
-where it can be: a Future is cancelled; a L<Mojo::Promise> can't be,
-and settles, unheeded, when its loop next runs.
+with it, as any flush's are.
+
+A L<Ekorn::Pipeline::Stop> in the block, before or after an C<await>,
+stops the run in its turn, with its values, and with every result
+before it, the flush's included. It's thrown again as an
+Ekorn::Pipeline::Stop, whatever its class; one that isn't an array
+carries nothing.
+
+A stop after the stage, or a run ended from outside, such as by
+L<Ekorn::Pipeline::Iterator/finish>, cancels what's in flight where it
+can be: a Future is cancelled; a L<Mojo::Promise> can't be, and
+settles, unheeded, when its loop next runs. Once the input has run
+out, though, the stage's flush waits for everything it holds before
+it passes any on, so a stop after the stage then cancels nothing.
 
 =head1 DIAGNOSTICS
 
@@ -342,6 +369,11 @@ C<$n> wasn't a whole number of 1 or more.
 =item Expected a code reference
 
 The block wasn't code.
+
+=item Expected no option %s
+
+The stages take no options: for results as they're ready, use
+L</in_futures_as_ready>.
 
 =item Can't wait for a result: its event loop is already running, and a pipeline runs synchronously inside it
 

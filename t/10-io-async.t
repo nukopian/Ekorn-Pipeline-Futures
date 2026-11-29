@@ -134,6 +134,18 @@ subtest 'a stop in the block, after an await' => sub {
         'the stop with its values, in their turn';
 };
 
+subtest 'a stop in the flush, with all the flush took' => sub {
+    # All four are in flight before the flush, which takes 1, 2 and 3 as
+    # each is ready, 0.2 s apart, then meets 4's stop (2026-0064's D15).
+    my $block = async sub ($x) {
+        Stop('stop') if $x == 4;
+        await after(0.2 * $x - 0.1);
+        return $x;
+    };
+    is [Ekorn::Pipeline->new(in_futures(4, $block))->(1 .. 4)],
+        [1, 2, 3, 'stop'], 'every result before the stop';
+};
+
 subtest 'a stop after it cancels what is in flight, and the source is told' =>
     sub {
         my(@futures, $how);

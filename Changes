@@ -19,6 +19,13 @@ Unreleased
     - A failure that's a string, such as Mojo's "Connection refused", is
       thrown as it was given, without the line in the stage that Future
       or Mojo::Promise said it came from (Ekorn-Pipeline 2026-0064).
+    - A stop from the block, met as the stage flushes at the end of a
+      run, carries every result before it; and a stop that isn't an
+      array carries nothing, as in Ekorn, rather than dying (Ekorn-Pipeline
+      2026-0064, D15 and D16).
+    - The stages take no options, so one given croaks as the stage is
+      made, rather than being ignored; in_futures_as_ready is the way
+      to have results as they're ready (Ekorn-Pipeline 2026-0064, D17).
     - A user guide, Ekorn::Pipeline::Futures::Manual::HowTo: recipes,
       each a whole program, tested as it stands on Linux, macOS and
       Windows (Ekorn-Pipeline 2026-0064, D7).

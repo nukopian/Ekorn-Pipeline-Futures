@@ -44,6 +44,15 @@ subtest 'its arguments' => sub {
     like dies {
         in_futures_as_ready(-1, sub { 1 })
     }, qr( Expected\ a\ number\ in\ flight )x, 'unordered too';
+    # No options, so none is quietly ignored (2026-0064's D17).
+    for my $stage (\&in_futures, \&in_futures_as_ready) {
+        like dies {
+            $stage->(2, sub { 1 }, $_ => 0)
+        },
+            qr( \A Expected\ no\ option\ $_\ at\ \Q${\ __FILE__ }\E )x,
+            "no $_, at the caller's line"
+            for qw(ordered windw);
+    }
 };
 
 subtest 'plain results, and Futures already done' => sub {
@@ -140,6 +149,12 @@ subtest 'splitting, stopping and dying around it' => sub {
             2, sub ($x) { $x == 3 ? Stop('last') : $x },))->(1 .. 10)
         ],
         [1, 2, 'last'], 'a stop in the block, in its turn';
+    is [
+        Ekorn::Pipeline->new(in_futures(
+            1, sub ($x) { die bless {}, 'Ekorn::Pipeline::Stop' if $x == 2; $x },
+        ))->(1 .. 4)
+        ],
+        [1], 'a stop that isn\'t an array, carrying nothing (2026-0064\'s D16)';
     is [
         Ekorn::Pipeline->new(
             in_futures(2, sub ($x) { Future->done($x) }),
