@@ -2,8 +2,17 @@ Revision history for Ekorn-Pipeline-Futures
 
 Unreleased
 
+v0.1.0 2026-11-29
+
     Stages that wait on Futures and promises, for concurrent I/O, with a
-    user guide of tested recipes.
+    user guide and a reference.
+
+    The first release, of Ekorn-Pipeline's roadmap item 2026-0064: two
+    stages that keep many requests in flight in one process, on any
+    event loop that await knows, passing results on in order or as
+    they're ready; with a user guide of recipes, each a whole program
+    tested on Linux, macOS and Windows, and a reference of what the
+    stages promise.
 
     - in_futures and in_futures_as_ready: a block for each value, giving
       what Future::AsyncAwait's await takes, such as an IO::Async
