@@ -390,7 +390,9 @@ will make ready, or its loop was running and couldn't say so.
 
 =head1 SEE ALSO
 
-L<Ekorn::Pipeline::Futures::Manual::HowTo>, L<Ekorn::Pipeline>, L<Future>,
+L<Ekorn::Pipeline::Futures::Manual::HowTo>, the user guide, in recipes;
+L<Ekorn::Pipeline::Futures::Manual::Reference>, what the stages
+promise, at length; L<Ekorn::Pipeline>, L<Future>,
 L<Future::AsyncAwait>, L<IO::Async>, L<Net::Async::HTTP>,
 L<Mojo::UserAgent>, L<Mojo::Promise>
 

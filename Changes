@@ -29,3 +29,7 @@ Unreleased
     - A user guide, Ekorn::Pipeline::Futures::Manual::HowTo: recipes,
       each a whole program, tested as it stands on Linux, macOS and
       Windows (Ekorn-Pipeline 2026-0064, D7).
+    - A reference, Ekorn::Pipeline::Futures::Manual::Reference: what the
+      stages promise, with "not inside a running loop" up front, and what
+      they don't do; each promise linked to the recipes that show it, its
+      examples tested as they stand (Ekorn-Pipeline 2026-0064).

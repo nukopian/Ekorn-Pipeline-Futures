@@ -5666,6 +5666,7 @@ use Ekorn::Pipeline::Futures qw(in_futures);
 for my $mistake (
     sub { in_futures(0, sub ($n) {$n}) },
     sub { in_futures(2, 'look_up') },
+    sub { in_futures(2, sub ($n) {$n}, ordered => 0) },
     sub { Ekorn::Pipeline->new(in_futures(2, sub ($n) { Future->new }))->(1) },
 ) {
     eval { $mistake->() };
@@ -5673,6 +5674,7 @@ for my $mistake (
 }
 # Expected a number in flight of 1 or more at ... line ...
 # Expected a code reference at ... line ...
+# Expected no option ordered at ... line ...
 # Can't wait for a result: it was still waiting after its wait, as no event loop ran for it, or its loop was already running at ... line ...
 ```
 
@@ -5684,6 +5686,7 @@ Each message, what it means, and what to do:
 |---|---|
 | Expected a number in flight of 1 or more | The first argument must be a whole number, 1 or more. |
 | Expected a code reference | The block must be code: a sub, or a reference to one, `\&look_up`, not its name. |
+| Expected no option %s | The stages take no options. For results as soon as they're ready, use `in_futures_as_ready`. |
 | Can't wait for a result: its event loop is already running, and a pipeline runs synchronously inside it | The stage was run in a callback of the loop it would wait on: see [Don't run the stages inside a running loop](#dont-run-the-stages-inside-a-running-loop). |
 | Can't wait for a result: it was still waiting after its wait, as no event loop ran for it, or its loop was already running | What the block gave was still waiting after the stage waited on it. |
 
@@ -5698,7 +5701,7 @@ message is printed.
 
 **What can go wrong**
 
-The first two croak as the stage is made, so they name the line that
+The first three croak as the stage is made, so they name the line that
 made it. The last two come as the run waits, so they come after
 "Pipeline stage #1 failed at ...", which names the line that ran the
 pipeline.

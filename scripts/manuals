@@ -24,10 +24,16 @@ use v5.36;
 package Manuals;
 
 # Each manual: the Markdown it's made from, its module, and its file.
-our %MANUAL = ('HOWTO.md' => [
-    'Ekorn::Pipeline::Futures::Manual::HowTo',
-    'lib/Ekorn/Pipeline/Futures/Manual/HowTo.pod',
-]);
+our %MANUAL = (
+    'REFERENCE.md' => [
+        'Ekorn::Pipeline::Futures::Manual::Reference',
+        'lib/Ekorn/Pipeline/Futures/Manual/Reference.pod',
+    ],
+    'HOWTO.md' => [
+        'Ekorn::Pipeline::Futures::Manual::HowTo',
+        'lib/Ekorn/Pipeline/Futures/Manual/HowTo.pod',
+    ],
+);
 
 # Other files the docs link to, which POD can't, and where each is
 # instead.

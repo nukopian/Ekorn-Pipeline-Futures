@@ -93,8 +93,8 @@ jobs:
       - name: prove
         run: prove -l t
 
-  # The how-to's recipes, each run as it stands, and the manuals made
-  # from it, on Linux, macOS and Windows, as the how-to promises its
+  # The how-to's recipes, and the reference's examples, each run as it
+  # stands, and the manuals made from them, on Linux, macOS and Windows, as the how-to promises its
   # readers (Ekorn-Pipeline's 2026-0064, D7). The cpanfile's test
   # recommends are what the recipes use. Strawberry Perl on Windows, and
   # Git told not to turn LF into CRLF, as in the windows job.
@@ -122,7 +122,7 @@ jobs:
           install-modules: DBIx::Squirrel DBD::SQLite
       - name: prove
         timeout-minutes: 10
-        run: prove -l xt/howto.t xt/manuals.t
+        run: prove -l xt/howto.t xt/examples.t xt/manuals.t
 
   # Perl::Critic and Perl::Tidy on Perl 5.44, as Perl::Critic takes
   # keywords from the Perl it runs on.
