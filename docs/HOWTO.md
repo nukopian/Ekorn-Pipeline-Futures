@@ -26,6 +26,7 @@ on Linux, macOS and Windows.
 - [3. Values from Ekorn's sources](#3-values-from-ekorns-sources)
 - [4. Ekorn's stages, before and after](#4-ekorns-stages-before-and-after)
 - [5. Where the results go: Ekorn's sinks](#5-where-the-results-go-ekorns-sinks)
+- [6. Order, and where each result came from](#6-order-and-where-each-result-came-from)
 
 ## 1. First steps
 
@@ -3119,3 +3120,392 @@ current folder: give the same folder as the file's.
 
 The same shape commits a database transaction only when the run is
 `done`, and rolls it back otherwise.
+
+**Where next**
+
+[Chapter 6](#6-order-and-where-each-result-came-from) says which value
+each result came from, and what order they come in.
+
+## 6. Order, and where each result came from
+
+A stage after `in_futures` gets results, not the values they were made
+from: a page's text, say, not its URL. Ekorn::Pipeline remembers each
+result's *original*, the value it started from, and a stage can ask
+for it. `in_futures` keeps track of it for every result, whatever order
+the results come in.
+
+This chapter shows how to ask, how not to, and what order costs.
+
+- [Know which value each result came from](#know-which-value-each-result-came-from)
+- [Know it when the results come in any order](#know-it-when-the-results-come-in-any-order)
+- [Number the results](#number-the-results)
+- [Ask before the first `await`, not after](#ask-before-the-first-await-not-after)
+- [See one slow value hold up the rest](#see-one-slow-value-hold-up-the-rest)
+
+### Know which value each result came from
+
+**The problem**
+
+Your block gives only what it fetched, a page's text. A later stage
+needs to know which URL that text came from.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(result_original);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against. Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx = await $ua->get_p($url);
+    return length $tx->result->text;
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+    sub ($length) { result_original . " is $length characters long" },
+);
+
+say for $pipeline->('/page/1', '/page/22');
+# /page/1 is 6 characters long
+# /page/22 is 7 characters long
+```
+
+**How it works**
+
+`fetch` gives only a length. The stage after it calls
+`result_original`, from Ekorn::Pipeline::Context, which
+Ekorn::Pipeline::Tooling gathers too. It gives the value this result
+was made from: here, the URL.
+
+`in_futures` holds results back, until they're ready and it's their
+turn. A stage that holds results back has to say where each came from,
+or the stages after it would see the value the run had got to. It does.
+
+**What can go wrong**
+
+It's easy to forget there's a simpler way: put what you need in the
+result itself, as `return {url => $url, length => ...}`. Do that when
+the next stage is yours. `result_original` is for when it isn't: a stage
+from somewhere else, or a function that takes stages from its caller,
+whose caller can't change what you return.
+
+**Where next**
+
+[Know it when the results come in any order](#know-it-when-the-results-come-in-any-order).
+
+### Know it when the results come in any order
+
+**The problem**
+
+With `in_futures_any`, the results come in the order they're ready.
+You'd like to be sure each still knows its own original.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Tooling qw(result_original);
+
+my $loop = IO::Async::Loop->new;
+
+# Abba is the slowest, Blur the quickest.
+my %seconds = (Abba => 0.3, Blur => 0.1, Cream => 0.2);
+
+async sub look_up ($name) {
+    await $loop->delay_future(after => $seconds{$name});
+    return "took $seconds{$name} s";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures_any(3, \&look_up),
+    sub ($result) { result_original . " $result" },
+);
+
+say for $pipeline->(qw(Abba Blur Cream));
+# Blur took 0.1 s
+# Cream took 0.2 s
+# Abba took 0.3 s
+```
+
+**How it works**
+
+The results come out quickest first, and each is still matched to its
+own name. The stage keeps each value's original as it starts, and
+hands it on with that value's result, whenever that is.
+
+**What can go wrong**
+
+Nothing here: this is what the stage promises. A stage of your own
+that holds values back has to do the same, or it breaks the promise for
+every stage after it. Ekorn's own user guide shows how, in "Say where
+held values came from".
+
+**Where next**
+
+[Number the results](#number-the-results).
+
+### Number the results
+
+**The problem**
+
+You'd like to number the results as they come out, 1, 2, 3, to show
+progress, or to label lines in a report.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Tooling qw(result_number result_original);
+
+my $loop = IO::Async::Loop->new;
+
+my %seconds = (Abba => 0.3, Blur => 0.1, Cream => 0.2);
+
+async sub look_up ($name) {
+    await $loop->delay_future(after => $seconds{$name});
+    return "found $name";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures_any(3, \&look_up),
+    sub ($found) { result_number . ". $found" },
+);
+
+say for $pipeline->(qw(Abba Blur Cream));
+# 1. found Blur
+# 2. found Cream
+# 3. found Abba
+```
+
+**How it works**
+
+`result_number` counts the results the run has made, from 1. It
+numbers them in the order they come out of the stage, which with
+`in_futures_any` is the order they were ready.
+
+**What can go wrong**
+
+The number counts results, not values. A value that gives no result,
+because a stage dropped it, isn't counted; one that gives several, as
+in [Turn one response into several results](#turn-one-response-into-several-results),
+counts each.
+
+**Where next**
+
+[Ask before the first `await`, not after](#ask-before-the-first-await-not-after).
+
+### Ask before the first `await`, not after
+
+**The problem**
+
+Your block itself wants something from the run: the original record,
+from before an earlier stage turned it into a URL. When does it ask?
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(result_original);
+
+my $loop = IO::Async::Loop->new;
+
+async sub fetch ($url) {
+    my $track = result_original;    # read before the first await
+    await $loop->delay_future(after => 0.1);
+    return "$url, for $track->{title}";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    sub ($track) { "/track/$track->{id}" },
+    in_futures(3, \&fetch),
+);
+
+say for $pipeline->({id => 1, title => 'Parklife'}, {id => 2, title => 'Waterloo'});
+# /track/1, for Parklife
+# /track/2, for Waterloo
+```
+
+**How it works**
+
+The first stage turns each track into a URL. The block gets the URL,
+but `result_original` still gives the whole track, the value the run
+started from.
+
+The block is called inside the stage, as any stage is, so until its
+first `await`, it sees its own value's original. It reads it then, and
+keeps it in `$track`.
+
+**What can go wrong**
+
+After an `await`, the block carries on inside whatever the stage is
+doing then. `result_original` then gives another value's original, or
+none at all, much as `$_` does in [Name the value, rather than reading
+`$_` after waiting](#name-the-value-rather-than-reading-_-after-waiting):
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(result_original);
+
+my $loop = IO::Async::Loop->new;
+
+async sub fetch ($url) {
+    await $loop->delay_future(after => 0.1);
+    my $track = result_original;    # a mistake: read after waiting
+    return "$url, for " . ($track ? $track->{title} : 'no track at all');
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    sub ($track) { "/track/$track->{id}" },
+    in_futures(3, \&fetch),
+);
+
+say for $pipeline->({id => 1, title => 'Parklife'}, {id => 2, title => 'Waterloo'});
+# /track/1, for no track at all
+# /track/2, for no track at all
+```
+
+Here both blocks carry on after the input has run out, as the stage
+gives what's left, where there's no value for `result_original` to
+give. In a longer run, a block may carry on while the stage is handling
+another value, and get that value's original instead. Either way it's
+wrong, and without the check for `$track`, Perl warns "Use of
+uninitialized value" when there's none.
+
+The same goes for `result_number`, and anything else the run tells its
+stages.
+
+**Where next**
+
+[See one slow value hold up the rest](#see-one-slow-value-hold-up-the-rest).
+
+### See one slow value hold up the rest
+
+**The problem**
+
+One of your values is much slower than the others. You'd like to see
+what that costs with `in_futures`, which keeps the order, and what
+`in_futures_any` saves.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Time::HiRes qw(time);
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures in_futures_any);
+
+my $loop = IO::Async::Loop->new;
+
+# The first look-up takes a second; the twenty after it, a tenth each.
+async sub look_up ($name) {
+    await $loop->delay_future(after => $name eq 'slow' ? 1 : 0.1);
+    return $name;
+}
+
+my @names = ('slow', map {"quick $_"} 1 .. 20);
+
+for my $stage (\&in_futures, \&in_futures_any) {
+    my $pipeline = Ekorn::Pipeline->new(
+        $stage->(3, \&look_up),
+    );
+    my $started = time;
+    my @found   = $pipeline->(@names);
+    printf "%.0f s, %s first\n", time - $started, $found[0];
+}
+# 2 s, slow first
+# 1 s, quick 1 first
+```
+
+**How it works**
+
+The program runs the same look-ups through each stage, three at a time.
+`\&in_futures` and `\&in_futures_any` are references to the stages
+themselves, so the loop can make a pipeline with each.
+
+With `in_futures`, the slow look-up is first in the order, so nothing
+after it can go on until it's done. Two quick results are soon ready,
+but they're held for their turn, and with the slow one they fill all
+three places. The stage waits the whole second, then does the rest.
+
+With `in_futures_any`, the quick ones go on as they finish. The slow
+one keeps one place for the second it takes, and the quick ones use the
+other two. The run takes about as long as the slow look-up.
+
+**What can go wrong**
+
+A bigger first argument hides the cost, by leaving more places while
+the slow one waits, but it's still there. If order matters, keep it. If
+it doesn't, `in_futures_any` is never slower, and
+[Know it when the results come in any order](#know-it-when-the-results-come-in-any-order)
+shows you can still tell which result is which.
