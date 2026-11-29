@@ -27,6 +27,7 @@ on Linux, macOS and Windows.
 - [4. Ekorn's stages, before and after](#4-ekorns-stages-before-and-after)
 - [5. Where the results go: Ekorn's sinks](#5-where-the-results-go-ekorns-sinks)
 - [6. Order, and where each result came from](#6-order-and-where-each-result-came-from)
+- [7. When things go wrong](#7-when-things-go-wrong)
 
 ## 1. First steps
 
@@ -3593,3 +3594,578 @@ the slow one waits, but it's still there. If order matters, keep it. If
 it doesn't, `in_futures_as_ready` is never slower, and
 [Know it when the results come in any order](#know-it-when-the-results-come-in-any-order)
 shows you can still tell which result is which.
+
+**Where next**
+
+[Chapter 7](#7-when-things-go-wrong) is about what happens when a
+request fails, and what you can do about it.
+
+## 7. When things go wrong
+
+A request that fails, a server that's down, a block that dies: each
+becomes a failure, which the stage passes on *in its turn*, after the
+results before it, just as a stage would die in its turn. By default,
+a failure ends the run.
+
+These recipes show that, and the ways to keep going: catching the
+failure in the block, keeping the failures apart, trying again, and
+stopping on purpose.
+
+- [See a failure stop the run, in its turn](#see-a-failure-stop-the-run-in-its-turn)
+- [Keep going: turn each failure into a result](#keep-going-turn-each-failure-into-a-result)
+- [Keep the failures in a file of their own](#keep-the-failures-in-a-file-of-their-own)
+- [Try a request again when it fails](#try-a-request-again-when-it-fails)
+- [Stop the run from inside the block](#stop-the-run-from-inside-the-block)
+- [Know what a failure at the end costs](#know-what-a-failure-at-the-end-costs)
+- [Tell an error object from an error message](#tell-an-error-object-from-an-error-message)
+
+### See a failure stop the run, in its turn
+
+**The problem**
+
+You'd like to know exactly what happens when one look-up fails: what
+you get before it, and what you're told.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(from_array);
+
+my $loop = IO::Async::Loop->new;
+
+# Look-up 3 fails.
+async sub look_up ($n) {
+    await $loop->delay_future(after => 0.1);
+    die "no track $n\n" if $n == 3;
+    return "track $n";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(2, \&look_up),
+);
+my $next = $pipeline->iterator(from_array(1 .. 6));
+
+eval {
+    while (my($track) = $next->()) {
+        say $track;
+    }
+};
+print $@;
+# track 1
+# track 2
+# Pipeline stage #1 failed at ... line ...:
+#     no track 3
+```
+
+**How it works**
+
+Look-up 3 dies after its `await`. The stage holds that failure until
+it's look-up 3's turn: tracks 1 and 2 go on first, and then the run
+dies, with the error.
+
+The error names the stage that failed, by its place in the pipeline,
+and the line of your program that asked for the result. The second line
+is the block's own error, as it was.
+
+Look-ups after 3 that were still waiting are cancelled, as the run is
+over.
+
+**What can go wrong**
+
+The run is over: the iterator has nothing more to give, even though
+look-ups 4, 5 and 6 would have worked. If one failure shouldn't end
+everything, catch it in the block, as the next recipe does.
+
+**Where next**
+
+[Keep going: turn each failure into a result](#keep-going-turn-each-failure-into-a-result).
+
+### Keep going: turn each failure into a result
+
+**The problem**
+
+A few of your look-ups will fail, and that's fine. You'd like a result
+for every value, saying whether it worked, and the run to carry on.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use experimental qw(try);
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $loop = IO::Async::Loop->new;
+
+async sub look_up ($n) {
+    await $loop->delay_future(after => 0.1);
+    die "no track $n\n" if $n == 3 || $n == 5;
+    return "track $n";
+}
+
+# Look a value up, giving a hash that says how it went.
+async sub try_look_up ($n) {
+    try {
+        return {n => $n, found => await look_up($n)};
+    }
+    catch ($e) {
+        return {n => $n, error => $e =~ s( \s+ \z )()xr};
+    }
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&try_look_up),
+);
+
+for my $result ($pipeline->(1 .. 6)) {
+    say "$result->{n}: ", $result->{found} // "failed, $result->{error}";
+}
+# 1: track 1
+# 2: track 2
+# 3: failed, no track 3
+# 4: track 4
+# 5: failed, no track 5
+# 6: track 6
+```
+
+**How it works**
+
+`try_look_up` wraps the real look-up in `try` and `catch`. When
+`look_up` dies, `catch` gets the error, in `$e`, and the block returns
+a result anyway: a hash with the error in it. So the stage sees no
+failure at all, and every value gets its result.
+
+`await look_up($n)` inside the `try` waits for the look-up, and turns
+its failure back into an error that `catch` can catch.
+
+`use experimental qw(try)` turns on `try` and `catch`, which Perl 5.36
+has, but still calls experimental.
+
+**What can go wrong**
+
+Each result is now either a success or a failure, and every stage
+after this one has to know which. A hash with `found` or `error`, as
+here, makes that easy to test.
+
+If you use Mojo's `async`, from `use Mojo::Base -async_await`, put
+`use experimental qw(try)` after it, as
+[Check each response's status](#check-each-responses-status) explains.
+
+**Where next**
+
+[Keep the failures in a file of their own](#keep-the-failures-in-a-file-of-their-own).
+
+### Keep the failures in a file of their own
+
+**The problem**
+
+Now that every value gives a result, you'd like the failures saved
+somewhere you can look at later, while the successes carry on.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use experimental qw(try);
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(drop_if take_if tee to_jsonl);
+
+my $loop = IO::Async::Loop->new;
+
+async sub try_look_up ($n) {
+    try {
+        await $loop->delay_future(after => 0.1);
+        die "no track $n\n" if $n == 3 || $n == 5;
+        return {n => $n, found => "track $n"};
+    }
+    catch ($e) {
+        return {n => $n, error => $e =~ s( \s+ \z )()xr};
+    }
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&try_look_up),
+    tee(
+        take_if { $_->{error} },
+        to_jsonl(file => 'failures.jsonl', json => {canonical => 1}),
+    ),
+    drop_if { $_->{error} },
+    sub ($result) { $result->{found} },
+);
+
+say for $pipeline->(1 .. 6);
+# track 1
+# track 2
+# track 4
+# track 6
+
+open my $in, '<', 'failures.jsonl' or die "Can't read failures.jsonl: $!\n";
+print <$in>;
+# {"error":"no track 3","n":3}
+# {"error":"no track 5","n":5}
+```
+
+**How it works**
+
+`tee(...)` gives each result to a pipeline of its own, a branch, and
+passes the result on unchanged, whatever the branch does with it.
+Here the branch keeps only the failures, `take_if { $_->{error} }`,
+and writes them to `failures.jsonl`.
+
+After the `tee`, `drop_if { $_->{error} }` drops the failures from the
+main run, and the last stage takes each success's track.
+
+**What can go wrong**
+
+The branch is a run of its own. If a stage in it dies, such as a sink
+that can't open its file, the whole run dies with it.
+
+**Where next**
+
+[Try a request again when it fails](#try-a-request-again-when-it-fails).
+
+### Try a request again when it fails
+
+**The problem**
+
+A server sometimes fails for a moment, answering 503, "Service
+Unavailable", and works if you ask again. You'd like each request
+tried a few times before it counts as a failure.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::Promise;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against, where /page/2 fails the first time it's
+# asked for, and /page/3 every time. Leave this part out, and use your
+# own URLs.
+my %asked;
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/page/:n' => sub ($c) {
+        my $n     = $c->param('n');
+        my $times = ++$asked{$n};
+        return $c->render(text => 'busy', status => 503)
+            if $n == 3 || ($n == 2 && $times == 1);
+        $c->render(text => "page $n");
+    },
+);
+$ua->server->app($app);
+
+# Fetch a page, trying up to three times, a tenth of a second apart.
+async sub fetch ($url) {
+    for my $try (1 .. 3) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->text . ", on try $try" if $tx->result->is_success;
+        await Mojo::Promise->timer(0.1);
+    }
+    return "$url still failing after 3 tries";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
+
+say for $pipeline->(
+    '/page/1',
+    '/page/2',
+    '/page/3',
+);
+# page 1, on try 1
+# page 2, on try 2
+# /page/3 still failing after 3 tries
+```
+
+**How it works**
+
+`fetch` loops up to three times. When a response works, it returns at
+once. When it doesn't, `await Mojo::Promise->timer(0.1)` waits a tenth
+of a second before the next try.
+
+The wait is an `await`, not a `sleep`, so while one request waits to
+try again, the others go on.
+
+After the last try, `fetch` returns a result saying so, rather than
+dying, so the run goes on. Return a hash, as in [Keep going: turn each
+failure into a result](#keep-going-turn-each-failure-into-a-result),
+if a later stage needs to tell them apart.
+
+**What can go wrong**
+
+Trying again is right for a failure that may pass, such as 503 or a
+timeout. It's wrong for one that won't, such as 404, "Not Found":
+three tries take three times as long, and fail anyway. Check the status
+before you try again.
+
+Waiting longer after each try, such as a tenth of a second, then two,
+then four, is kinder to a server that's struggling.
+
+**Where next**
+
+[Stop the run from inside the block](#stop-the-run-from-inside-the-block).
+
+### Stop the run from inside the block
+
+**The problem**
+
+You're looking through values for one answer. When the block finds
+it, you'd like the run to end there, with that answer as the last
+result.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Stop qw(Stop);
+
+my $loop = IO::Async::Loop->new;
+
+# Track 4 is the one we're after.
+async sub look_up ($n) {
+    await $loop->delay_future(after => 0.1);
+    Stop("found it: track $n") if $n == 4;
+    return "not track $n";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
+
+say for $pipeline->(1 .. 10);
+# not track 1
+# not track 2
+# not track 3
+# found it: track 4
+```
+
+**How it works**
+
+`Stop(...)`, from Ekorn::Pipeline::Stop, ends the run from inside the
+block. The values given to it go on, as the run's last results.
+
+Like a failure, a stop takes its turn: the results before it go on
+first, in order. Then the run ends, and the look-ups still waiting,
+such as 5 and 6, are cancelled.
+
+A stop isn't an error: the run gives its results as normal, and
+nothing dies.
+
+**What can go wrong**
+
+`Stop` is exported by default, so `use Ekorn::Pipeline::Stop qw(Stop)`
+could leave out the `qw(Stop)`. As with the stages, this guide names
+what each program uses.
+
+With `in_futures_as_ready`, a stop ends the run as soon as it's ready,
+not in order, so results that would have come before it in order may
+be lost.
+
+**Where next**
+
+[Know what a failure at the end costs](#know-what-a-failure-at-the-end-costs).
+
+### Know what a failure at the end costs
+
+**The problem**
+
+You've seen that results before a failure go on first. There's one
+case where they don't, and it's worth knowing when.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(peek);
+
+my $loop = IO::Async::Loop->new;
+
+# Look-up 3, the last, fails.
+async sub look_up ($n) {
+    await $loop->delay_future(after => 0.1);
+    die "no track $n\n" if $n == 3;
+    return "track $n";
+}
+
+for my $at_once (2, 10) {
+    my @seen;
+    my $pipeline = Ekorn::Pipeline->new(
+        in_futures($at_once, \&look_up),
+        peek { push @seen, $_ },
+    );
+    eval { $pipeline->(1 .. 3) };
+    say "$at_once at once: ", scalar(@seen), ' went on before the failure';
+}
+# 2 at once: 2 went on before the failure
+# 10 at once: 0 went on before the failure
+```
+
+**How it works**
+
+`peek { ... }` sees each result go by, and passes it on, so `@seen`
+holds every result that got past the stage.
+
+With two at once, the stage passes on tracks 1 and 2 while it's still
+being given values. Track 3's failure comes after.
+
+With ten at once, all three are still waiting when the values run out.
+Then the stage's *flush* gives what's left, and a flush can't give some
+results and then die: the failure takes the results with it. That's a
+limit of every Ekorn stage that holds values back, not only this one.
+
+**What can go wrong**
+
+This bites when the failure is in the last few values, about as many
+as the first argument to `in_futures`. Catch failures in the block, as
+[Keep going: turn each failure into a result](#keep-going-turn-each-failure-into-a-result)
+does, and no failure reaches the stage, so nothing is lost.
+
+**Where next**
+
+[Tell an error object from an error message](#tell-an-error-object-from-an-error-message).
+
+### Tell an error object from an error message
+
+**The problem**
+
+Some libraries fail with an object, not a message, carrying details
+such as a response's status. You'd like to catch the run's failure
+and get at those details.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $loop = IO::Async::Loop->new;
+
+# Fails as an HTTP client might, with a category and details.
+async sub look_up ($n) {
+    await $loop->delay_future(after => 0.1);
+    return await Future->fail("Not Found", http => {status => 404, n => $n})
+        if $n == 2;
+    return "track $n";
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
+
+eval { $pipeline->(1, 2) };
+my $error = $@;
+
+if (ref $error && $error->isa('Future::Exception')) {
+    my($details) = $error->details;
+    say $error->message, ', a failure of category ', $error->category;
+    say "status $details->{status}, for look-up $details->{n}";
+}
+# Not Found, a failure of category http
+# status 404, for look-up 2
+```
+
+**How it works**
+
+`Future->fail("Not Found", http => {...})` fails with a message, a
+category, `http`, and details. Awaiting it throws a Future::Exception:
+an object with `message`, `category` and `details` methods.
+
+Ekorn adds its "Pipeline stage #1 failed" line only to an error that's
+a message. An object is passed on as it is, so you can ask it for its
+details, as here.
+
+Net::Async::HTTP, for one, fails this way, with the response among the
+details.
+
+**What can go wrong**
+
+Test that it's an object before you call its methods:
+`ref $error && $error->isa(...)`. An error that's a message is a plain
+string, and calling a method on it dies.
