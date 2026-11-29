@@ -16,6 +16,9 @@ Unreleased
     - What a block gives that's still waiting after the stage waited on
       it croaks saying so, apart from a loop known to be running, which
       has its own message (Ekorn-Pipeline 2026-0064, D2).
+    - A failure that's a string, such as Mojo's "Connection refused", is
+      thrown as it was given, without the line in the stage that Future
+      or Mojo::Promise said it came from (Ekorn-Pipeline 2026-0064).
     - A user guide, Ekorn::Pipeline::Futures::Manual::HowTo: recipes,
       each a whole program, tested as it stands on Linux, macOS and
       Windows (Ekorn-Pipeline 2026-0064, D7).

@@ -59,10 +59,13 @@ distribution's name in place of Ekorn-Pipeline's. What differs:
   in the `ekorn-pipeline` and `dbix-squirrel-2` libraries, from this
   working copy, before its first release. Until then, install it there
   again after a change, from a clean, committed working copy, and tell
-  DBIx-Squirrel's session:
+  DBIx-Squirrel's session. The install builds in this working copy, and
+  leaves `blib/`, `Build` and `_build_params` behind, which the command
+  removes: Devel::Cover would cover `blib/`'s copy rather than `lib/`,
+  so `scripts/coverage` won't run while it's here.
 
   ```sh
-  perlbrew exec --with perl-5.36.3@dbix-squirrel-2 cpanm -n --reinstall .
+  perlbrew exec --with perl-5.36.3@dbix-squirrel-2 cpanm -n --reinstall . && rm -rf blib Build _build_params
   ```
 
 When it stands alone, this file takes its own steps.

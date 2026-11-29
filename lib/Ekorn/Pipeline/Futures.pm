@@ -40,6 +40,15 @@ our @CARP_NOT = @Ekorn::Pipeline::Errors::INTERNAL;
 
 my @AWAIT = map { "AWAIT_$_" } qw(IS_READY ON_READY GET WAIT CLONE DONE);
 
+# Where a failure that's a string, without a line ending, says it was
+# raised, when Future or Mojo::Promise croaks it from AWAIT_GET, as
+# Mojo's "Connection refused" is: this file, which tells whoever reads
+# it nothing, so it's taken off, leaving the failure as it was given.
+# The file is matched by its name's end, as its path may be relative,
+# absolute, under blib, or with Windows' backslashes.
+my $FILE = qr( Ekorn [/\\] Pipeline [/\\] Futures\.pm )x;
+my $HERE = qr( \ at\ [^\n]*? $FILE \ line\ \d+ \.? \n \z )x;
+
 
 # Whether it's something to await, as Future::AsyncAwait would.
 sub _awaitable ($thing) {
@@ -171,7 +180,7 @@ sub in_futures ($n, $block, %options) {
                         @results,
                         $job->{origin}->gives(@$e[1 .. $#$e]),
                     ) if $e isa 'Ekorn::Pipeline::Stop';
-                    die $e;    ## no critic (ErrorHandling::RequireCarping): the block's error as it was
+                    die ref $e ? $e : $e =~ s( $HERE )(\n)xr;    ## no critic (ErrorHandling::RequireCarping): the block's error as it was
                 }
                 push @results, $job->{origin}->gives(@got);
             }

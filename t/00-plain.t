@@ -161,6 +161,19 @@ subtest 'splitting, stopping and dying around it' => sub {
         Ekorn::Pipeline->new(in_futures(2, sub { die "sync\n" }))->(1)
     }, qr( sync )x,
         'an error before any Future';
+    my $error = dies {
+        Ekorn::Pipeline->new(in_futures(2, sub { Future->fail('bad') }))->(1)
+    };
+    like $error, qr( ^ \s+ bad \n )xm,
+        'a failure that\'s a string, as it was, on a line of its own';
+    unlike $error, qr( Futures\.pm )x, 'without the stage\'s own line';
+    my $object = dies {
+        Ekorn::Pipeline->new(in_futures(
+            2, sub { Future->fail('bad', 'http', 404) },))->(1)
+    };
+    isa_ok $object, ['Future::Exception'],
+        'a failure with details: an object, as it was';
+    is [$object->category, $object->details], ['http', 404], 'its details kept';
 };
 
 subtest 'what is and isn\'t awaited' => sub {

@@ -121,6 +121,13 @@ subtest 'a rejected promise in its turn' => sub {
     }, qr( bad\ 3 )x,
         'the rejection, as it was';
     is \@seen, [1, 2], 'the results before it went on first';
+    my $error = dies {
+        Ekorn::Pipeline->new(in_futures(2, sub { Mojo::Promise->reject('bad') }))
+            ->(1)
+    };
+    like $error, qr( ^ \s+ bad \n )xm,
+        'a rejection that\'s a string, such as "Connection refused", on a line of its own';
+    unlike $error, qr( Futures\.pm )x, 'without the stage\'s own line';
 };
 
 subtest 'each result says where it came from' => sub {

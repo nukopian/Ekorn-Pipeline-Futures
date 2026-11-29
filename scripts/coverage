@@ -31,6 +31,11 @@ my %FLOOR = (
 );
 
 chdir "$Bin/.." or die "Can't change to the repository: $!\n";
+# Devel::Cover puts blib/lib on @INC when there's a blib/, as cpanm's
+# install from here leaves one, so the tests would cover that copy, not
+# lib/, and pass or fail on old code.
+die "blib/ is here, from a build: remove it, or this covers it, not lib/\n"
+    if -d 'blib';
 remove_tree('cover_db');
 {
     local $ENV{HARNESS_PERL_SWITCHES} = '-MDevel::Cover=-silent,1';
