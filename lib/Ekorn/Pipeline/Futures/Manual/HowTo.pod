@@ -60,6 +60,10 @@ L<6. Order, and where each result came from|/"6. Order, and where each result ca
 
 L<7. When things go wrong|/"7. When things go wrong">
 
+=item *
+
+L<8. Building on it|/"8. Building on it">
+
 =back
 
 =head1 1. First steps
@@ -4171,6 +4175,626 @@ B<What can go wrong>
 Test that it's an object before you call its methods:
 C<< ref $error && $error->isa(...) >>. An error that's a message is a plain
 string, and calling a method on it dies.
+
+B<Where next>
+
+L<Chapter 8|/"8. Building on it"> builds functions, stages and pipelines
+of your own on C<in_futures>.
+
+=head1 8. Building on it
+
+Ekorn::Pipeline is for functions that let their callers finish the
+job: a function takes a list of stages from its caller, and runs what
+it would return through them. C<in_futures> is a stage like any other,
+so it fits there too: inside a function, as a caller's stage, in a
+named pipeline, or in a module of stages of your own.
+
+=over 4
+
+=item *
+
+L<Write a function that fetches, and let its caller finish the job|/"Write a function that fetches, and let its caller finish the job">
+
+=item *
+
+L<Return an iterator, so the caller can stop the fetching|/"Return an iterator, so the caller can stop the fetching">
+
+=item *
+
+L<Make a stage for others to use|/"Make a stage for others to use">
+
+=item *
+
+L<Give a pipeline a name, and use it by name|/"Give a pipeline a name, and use it by name">
+
+=item *
+
+L<Use a pipeline as a stage|/"Use a pipeline as a stage">
+
+=item *
+
+L<Give each server a limit of its own|/"Give each server a limit of its own">
+
+=item *
+
+L<Feed values in as they arrive|/"Feed values in as they arrive">
+
+=back
+
+=head2 Write a function that fetches, and let its caller finish the job
+
+B<The problem>
+
+You're writing a function that fetches pages for other code. Each
+caller wants something different done with them: one wants only some,
+another wants them shorter, a third wants a count. You'd rather not add
+an option for each.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(count_items take_if);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against. Leave this part out, and use your own URLs.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->text;
+    }
+
+    # Fetch the pages, ten at a time, and run them through the caller's
+    # stages.
+    sub fetch_pages ($urls, @stages) {
+        return Ekorn::Pipeline->new(
+            in_futures(10, \&fetch),
+            @stages,
+        )->(@$urls);
+    }
+
+    my @urls = map {"/page/$_"} 1 .. 12;
+
+    say for fetch_pages(
+        \@urls,
+        take_if { m( 1 \z )x },
+    );
+    # page 1
+    # page 11
+
+    say scalar fetch_pages(
+        \@urls,
+        count_items,
+    );
+    # 12
+
+B<How it works>
+
+C<fetch_pages> takes its URLs, then any stages its caller gives, and
+puts them after C<in_futures> in its own pipeline. It fetches; the
+caller decides what happens next.
+
+The first caller keeps only pages ending in 1. The second wants a
+count, and gives C<count_items>, a sink, so the function gives the
+count. A caller that gives no stages gets every page.
+
+The function never changes to suit a caller.
+
+B<What can go wrong>
+
+The URLs are given as an array reference, C<\@urls>, so the function
+knows where they end and the stages start. Given as a list, it couldn't
+tell the last URL from the first stage.
+
+B<Where next>
+
+L<Return an iterator, so the caller can stop the fetching|/"Return an iterator, so the caller can stop the fetching">.
+
+=head2 Return an iterator, so the caller can stop the fetching
+
+B<The problem>
+
+Your function might be given thousands of URLs, but a caller often
+needs only the first few results. You'd like a caller's stop to stop
+the fetching too.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(from_array take);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against, counting what it's asked for. Leave this
+    # part out, and use your own URLs.
+    my $asked = 0;
+    my $app   = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get(
+        '/page/:n' => sub ($c) {
+            $asked++;
+            $c->render(text => 'page ' . $c->param('n'));
+        },
+    );
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->text;
+    }
+
+    # An iterator of the pages, fetched three at a time, as they're wanted.
+    sub pages ($urls, @stages) {
+        return Ekorn::Pipeline->new(
+            in_futures(3, \&fetch),
+            @stages,
+        )->iterator(from_array(@$urls));
+    }
+
+    my $first_two = pages(
+        [map {"/page/$_"} 1 .. 1000],
+        take(2),
+    );
+
+    say for $first_two->all;
+    # page 1
+    # page 2
+    say $asked < 10 ? 'stopped early' : "asked for $asked";    # stopped early
+
+B<How it works>
+
+C<pages> returns an iterator, not the results. Nothing is fetched until
+the caller pulls from it.
+
+The caller's C<take(2)> stops the run after two pages. Stopping the run
+stops C<from_array> too, so the stage asks for no more URLs, and of a
+thousand, only a few are ever fetched.
+
+B<What can go wrong>
+
+A function that returns a list, as in the recipe before, has to fetch
+everything before it returns, whatever its caller wanted. Return an
+iterator whenever a caller may want less than all of it.
+
+B<Where next>
+
+L<Make a stage for others to use|/"Make a stage for others to use">.
+
+=head2 Make a stage for others to use
+
+B<The problem>
+
+Your team fetches JSON from APIs all the time, always the same way.
+You'd like one stage, from a module of your own, that does it.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+
+    package My::Stages::Fetch {
+        use Mojo::Base -strict, -async_await;
+        use Ekorn::Pipeline::Errors qw(croakf);
+        use Ekorn::Pipeline::Futures qw(in_futures);
+
+        # A stage fetching each URL's JSON with the user agent given, up to
+        # $n at a time.
+        sub fetch_json ($ua, $n = 10) {
+            croakf 'Expected a user agent, not %s', $ua // 'undef'
+                unless ref $ua && $ua->can('get_p');
+            return in_futures(
+                $n,
+                async sub ($url) {
+                    my $tx = await $ua->get_p($url);
+                    return $tx->result->json;
+                },
+            );
+        }
+    }
+
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+
+    my $ua = Mojo::UserAgent->new;
+
+    # An API to try it against. Leave this part out, and use your own.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/track/:n' => sub ($c) { $c->render(json => {track => $c->param('n')}) });
+    $ua->server->app($app);
+
+    my $pipeline = Ekorn::Pipeline->new(
+        My::Stages::Fetch::fetch_json($ua, 5),
+        sub ($json) { "track $json->{track}" },
+    );
+
+    say for $pipeline->(
+        '/track/1',
+        '/track/2',
+    );
+    # track 1
+    # track 2
+
+    eval { My::Stages::Fetch::fetch_json('a string') };
+    print $@ =~ s( \ at \ .* )( at your line)xsr;    # Expected a user agent, not a string at your line
+
+B<How it works>
+
+C<fetch_json> is a function that makes a stage. It checks what it's
+given once, when it's called, and returns C<in_futures> with a block
+that uses the user agent. Each call makes a stage of its own, with its
+own user agent and limit.
+
+C<croakf>, from Ekorn::Pipeline::Errors, reports a mistake at the line
+that called C<fetch_json>, not inside it, with a message made as
+C<sprintf> makes one.
+
+In a real project, the package goes in a file of its own,
+C<lib/My/Stages/Fetch.pm>, exports C<fetch_json>, and ends with C<1;>.
+It's in the same file here only so the program runs as it stands.
+
+B<What can go wrong>
+
+Check what the function is given when it's called, as here, not in the
+block. A mistake in the block would show only when the first value
+came, and as a failure of the run, far from the line that made it.
+
+B<Where next>
+
+L<Give a pipeline a name, and use it by name|/"Give a pipeline a name, and use it by name">.
+
+=head2 Give a pipeline a name, and use it by name
+
+B<The problem>
+
+Several parts of your program fetch pages the same way. You'd like to
+define that once, give it a name, and use the name wherever it's
+wanted.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(drop_if pipeline take);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against. Leave this part out, and use your own URLs.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->text;
+    }
+
+    # How pages are fetched, everywhere in the program.
+    Ekorn::Pipeline->named(
+        fetch_pages =>
+            drop_if { m( \A \s* \z )x },
+            in_futures(10, \&fetch),
+    );
+
+    my @first = pipeline(
+        'fetch_pages',
+        take(2),
+    )->(
+        '/page/1',
+        '',
+        '/page/2',
+        '/page/3',
+    );
+    say for @first;
+    # page 1
+    # page 2
+
+B<How it works>
+
+C<< Ekorn::Pipeline->named(fetch_pages => ...) >> keeps a pipeline under the
+name C<fetch_pages>: dropping blank URLs, then fetching.
+
+C<pipeline(...)>, from Ekorn::Pipeline::Tooling, makes a pipeline in
+which a name stands for the pipeline it names. Here it's the named
+pipeline, then C<take(2)>.
+
+A named pipeline's name also appears in its error messages, so a
+failure says which part of the program it came from.
+
+B<What can go wrong>
+
+C<named> takes the name with C<< => >>, and C<pipeline> with a comma. The name
+in C<pipeline> is a value among the stages, so a comma reads best there.
+
+A name can be given once: naming another pipeline C<fetch_pages> croaks,
+"A pipeline named main::fetch_pages is already defined". Names belong
+to the package that gives them, here C<main>. Name a pipeline in one
+place, such as where the program starts, and use it everywhere else.
+
+B<Where next>
+
+L<Use a pipeline as a stage|/"Use a pipeline as a stage">.
+
+=head2 Use a pipeline as a stage
+
+B<The problem>
+
+You've built a pipeline that cleans URLs and fetches them. You'd like
+to use it, as it is, as one step of a bigger pipeline.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(take);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against. Leave this part out, and use your own URLs.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->text;
+    }
+
+    # Trim each URL, and fetch it.
+    my $fetch_clean = Ekorn::Pipeline->new(
+        sub ($url) { $url =~ s( \A \s+ | \s+ \z )()xgr },
+        in_futures(10, \&fetch),
+    );
+
+    my $pipeline = Ekorn::Pipeline->new(
+        $fetch_clean,
+        sub ($page) { uc $page },
+        take(2),
+    );
+
+    say for $pipeline->(
+        '  /page/1',
+        '/page/2  ',
+        '/page/3',
+    );
+    # PAGE 1
+    # PAGE 2
+
+B<How it works>
+
+A pipeline can go wherever a stage goes. Its stages join the bigger
+pipeline where it stands, as if you'd written them out there.
+
+So C<$fetch_clean> trims and fetches, the next stage makes each page
+upper case, and C<take(2)> stops the whole run after two.
+
+B<What can go wrong>
+
+Because the stages join the bigger run, a stop anywhere in it, such as
+C<take(2)>, ends the whole run, C<$fetch_clean>'s fetching included. That's
+usually what you want, and it's why the third page isn't fetched.
+
+B<Where next>
+
+L<Give each server a limit of its own|/"Give each server a limit of its own">.
+
+=head2 Give each server a limit of its own
+
+B<The problem>
+
+Your URLs are spread across several servers. You'd like no more than
+two requests at once to any one server, however many servers there are,
+and all the servers at the same time.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+    cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+
+B<The program>
+
+    use v5.36;
+    use Future::AsyncAwait;
+    use IO::Async::Loop;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Gather qw(gather);
+
+    my $loop = IO::Async::Loop->new;
+
+    # A stage running each key's values through a run of their own, of the
+    # stages given, and passing on what comes out of each.
+    sub per_key ($key_of, @stages) {
+        my $each = Ekorn::Pipeline->new(@stages);
+        return gather {
+            my(%feeds, @keys);
+            return (
+                sub ($value) {
+                    my $key  = $key_of->($value);
+                    my $feed = $feeds{$key} //= do { push @keys, $key; $each->feed };
+                    return $feed->push($value);
+                },
+                sub () { map { $_->close } @feeds{@keys} },
+                sub ($how) { $_->finish for values %feeds },
+            );
+        };
+    }
+
+    # Stands in for a request to a server: counts how many are waiting at
+    # each server, and the most there were.
+    my(%waiting, %most);
+    async sub fetch ($url) {
+        my($server) = $url =~ m( \A (\w+) / )x;
+        $most{$server} = $waiting{$server}
+            if ++$waiting{$server} > ($most{$server} // 0);
+        await $loop->delay_future(after => 0.1);
+        $waiting{$server}--;
+        return $url;
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(
+        per_key(
+            sub ($url) { $url =~ s( / .* )()xsr },
+            in_futures(2, \&fetch),
+        ),
+    );
+
+    my @fetched = $pipeline->(map { ("north/$_", "south/$_") } 1 .. 6);
+
+    say scalar(@fetched), ' fetched';    # 12 fetched
+    say "$_: at most $most{$_} at once" for sort keys %most;
+    # north: at most 2 at once
+    # south: at most 2 at once
+
+B<How it works>
+
+C<per_key> is a stage that gives each key its own run of the stages it's
+given, here C<in_futures(2, \&fetch)>. The key of a URL is its server,
+the part before the first C</>.
+
+Each server's run has its own C<in_futures>, so its own limit of two.
+All the runs wait on the same loop, so both servers are fetched from at
+the same time.
+
+C<gather>, from Ekorn::Pipeline::Gather, makes a stage that keeps what it
+needs for each run: here, a I<feed> for each key. A feed is a run you
+push values into one at a time. Pushing a value returns whatever came
+out of the run, and C<close> returns what's left at the end.
+
+Ekorn's own user guide builds the same stage, in "Run each key's values
+through a run of their own", and says more.
+
+B<What can go wrong>
+
+A server's results come out of its own run, so with several servers,
+results come in the order each server's run gives them, not the order
+the URLs came in. Use C<result_original> to tell which came from where,
+as in L<Know which value each result came from|/"Know which value each result came from">.
+
+B<Where next>
+
+L<Feed values in as they arrive|/"Feed values in as they arrive">.
+
+=head2 Feed values in as they arrive
+
+B<The problem>
+
+Your values don't come in a list. Something hands them to you one at a
+time, as they arrive: a callback, a queue, a file being written to.
+You'd like to start each look-up as its value arrives, and handle the
+results as they come.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+    cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+
+B<The program>
+
+    use v5.36;
+    use Future::AsyncAwait;
+    use IO::Async::Loop;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+
+    my $loop = IO::Async::Loop->new;
+
+    # Look-up 2 takes three tenths of a second; the others, one.
+    async sub look_up ($n) {
+        await $loop->delay_future(after => $n == 2 ? 0.3 : 0.1);
+        return "found $n";
+    }
+
+    my $feed = Ekorn::Pipeline->new(
+        in_futures(2, \&look_up),
+    )->feed;
+
+    for my $n (1 .. 3) {
+        my @results = $feed->push($n);
+        say "pushed $n, got: @results";
+    }
+    say 'closed, got: ', join ' ', $feed->close;
+    # pushed 1, got:
+    # pushed 2, got: found 1
+    # pushed 3, got: found 2 found 3
+    # closed, got:
+
+B<How it works>
+
+C<< ->feed >> makes a run you give values to one at a time, with C<push>.
+Each push returns whatever came out of the run as a result, there and
+then; C<close> says there are no more, and returns the rest.
+
+Pushing 1 starts its look-up, and returns nothing yet. Pushing 2 starts
+the second: now two are waiting, the most allowed, so the push waits
+for the oldest, and returns C<found 1>. Pushing 3 waits for 2, the slow
+one, by which time 3 is ready too, so it returns both.
+
+B<What can go wrong>
+
+A push can wait: when as many look-ups are waiting as are allowed, it
+waits for one to finish before it returns. That's what keeps the limit.
+If what hands you values can't wait, push them into a queue of your own,
+and feed the run from that.
+
+Call C<close> when there are no more values, or the look-ups still
+waiting are never finished.
 
 =head1 SEE ALSO
 
