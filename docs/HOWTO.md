@@ -5748,6 +5748,13 @@ in between. That's why it suits waiting, and not work for the CPU.
   such as resizing images. It runs each value in a worker process.
 - **Use neither, an ordinary stage,** when each value's work is quick.
 
+To see the difference for yourself, Ekorn::Pipeline::Workers' own
+guide, Ekorn::Pipeline::Workers::Manual::HowTo, solves one problem all
+three ways, timed, in its recipe "One problem, three ways: an ordinary
+stage, Futures and Workers". Its next recipe, "Fetch, then compute:
+Futures feeding Workers", puts the two together in one pipeline, for
+work that fetches and then computes.
+
 ### Which event loops does it work with?
 
 Any whose Futures or promises Future::AsyncAwait's `await` can wait on,

@@ -5847,6 +5847,13 @@ B<Use neither, an ordinary stage,> when each value's work is quick.
 
 =back
 
+To see the difference for yourself, Ekorn::Pipeline::Workers' own
+guide, Ekorn::Pipeline::Workers::Manual::HowTo, solves one problem all
+three ways, timed, in its recipe "One problem, three ways: an ordinary
+stage, Futures and Workers". Its next recipe, "Fetch, then compute:
+Futures feeding Workers", puts the two together in one pipeline, for
+work that fetches and then computes.
+
 =head2 Which event loops does it work with?
 
 Any whose Futures or promises Future::AsyncAwait's C<await> can wait on,
