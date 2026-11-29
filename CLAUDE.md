@@ -32,7 +32,8 @@ with its own roadmap. Until then, these differ from the practice:
   decided on 2026-11-28 they'd be kept, rather than a second list here
   that could drift from it. Read that record at the start of a session
   that works on this distribution.
-- **The prototype** this grew from is on Ekorn-Pipeline's branch
+- **The prototype** this grew from is on Ekorn-Pipeline's tag
+  `archive/2026-0064-future-stages`, once the branch
   `experiment/2026-0064-future-stages`, whose README has what was found.
 - **Ekorn-Pipeline's rules apply here** where they're about Perl, tests,
   style and releases: its `CLAUDE.md`'s Perl, Tests, Style and Commits
