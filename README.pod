@@ -1,5 +1,11 @@
 =encoding utf8
 
+=begin markdown
+
+[![CPAN](https://img.shields.io/cpan/v/Ekorn-Pipeline-Futures)](https://metacpan.org/release/Ekorn-Pipeline-Futures) [![Kwalitee](https://cpants.cpanauthors.org/dist/Ekorn-Pipeline-Futures.svg)](https://cpants.cpanauthors.org/dist/Ekorn-Pipeline-Futures)
+
+=end markdown
+
 =head1 Ekorn-Pipeline-Futures
 
 Stages for L<Ekorn::Pipeline> that wait on Futures and promises: many

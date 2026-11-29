@@ -1,4 +1,6 @@
 [![Actions Status](https://github.com/nukopian/Ekorn-Pipeline-Futures/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/nukopian/Ekorn-Pipeline-Futures/actions?workflow=test)
+[![CPAN](https://img.shields.io/cpan/v/Ekorn-Pipeline-Futures)](https://metacpan.org/release/Ekorn-Pipeline-Futures) [![Kwalitee](https://cpants.cpanauthors.org/dist/Ekorn-Pipeline-Futures.svg)](https://cpants.cpanauthors.org/dist/Ekorn-Pipeline-Futures)
+
 # Ekorn-Pipeline-Futures
 
 Stages for [Ekorn::Pipeline](https://metacpan.org/pod/Ekorn%3A%3APipeline) that wait on Futures and promises: many
