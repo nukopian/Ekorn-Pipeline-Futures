@@ -79,7 +79,9 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(3, \&look_up));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
 
 say for $pipeline->(qw(Abba Blur Cream));
 # found Abba
@@ -137,9 +139,11 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(3, \&look_up));
-my $started  = time;
-my @found    = $pipeline->(qw(Abba Blur Cream));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
+my $started = time;
+my @found   = $pipeline->(qw(Abba Blur Cream));
 printf "%d found in %.0f s\n", scalar @found, time - $started;    # 3 found in 3 s
 ```
 
@@ -189,9 +193,11 @@ async sub look_up ($name) {
 my @names = qw(Abba Blur Cream Dido);
 
 for my $at_once (1, 4) {
-    my $pipeline = Ekorn::Pipeline->new(in_futures($at_once, \&look_up));
-    my $started  = time;
-    my @found    = $pipeline->(@names);
+    my $pipeline = Ekorn::Pipeline->new(
+        in_futures($at_once, \&look_up),
+    );
+    my $started = time;
+    my @found   = $pipeline->(@names);
     printf "%d at once took %.0f s\n", $at_once, time - $started;
 }
 # 1 at once took 4 s
@@ -266,8 +272,10 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(2, \&look_up));
-my @found    = $pipeline->(qw(Abba Blur Cream Dido Elbow Free));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(2, \&look_up),
+);
+my @found = $pipeline->(qw(Abba Blur Cream Dido Elbow Free));
 
 say scalar(@found), " found, at most $most at once";    # 6 found, at most 2 at once
 ```
@@ -343,8 +351,10 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(3, \&look_up));
-my @found    = $pipeline->(qw(Abba Blur Cream));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
+my @found = $pipeline->(qw(Abba Blur Cream));
 
 say for @found;
 # Blur is ready
@@ -412,7 +422,9 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures_any(3, \&look_up));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures_any(3, \&look_up),
+);
 
 say for $pipeline->(qw(Abba Blur Cream));
 # found Blur
@@ -569,7 +581,9 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(3, \&look_up));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
 
 say for $pipeline->(qw(Abba Blur Cream));
 # found Abba
@@ -592,7 +606,9 @@ use v5.36;
 use Ekorn::Pipeline;
 use Ekorn::Pipeline::Futures qw(in_futures);
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(3, sub ($name) {"found $name"}));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, sub ($name) {"found $name"}),
+);
 
 say for $pipeline->(qw(Abba Blur));
 # found Abba
@@ -642,7 +658,9 @@ async sub look_up ($name) {
     return "found $name";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(3, \&look_up));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&look_up),
+);
 
 say for $pipeline->(qw(Abba Blur Cream));
 # found Abba
@@ -752,8 +770,10 @@ sub fetch ($url) {
     return $ua->get_p($url)->then(sub ($tx) { $tx->result->text });
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
-my $started  = time;
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
+my $started = time;
 
 say for $pipeline->('/page/1', '/page/2', '/page/3', '/page/4');
 # page 1
@@ -850,7 +870,9 @@ async sub fetch ($url) {
     return "$text, " . length($text) . ' characters';
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
 
 say for $pipeline->('/page/1', '/page/22');
 # page 1, 6 characters
@@ -922,7 +944,9 @@ async sub fetch ($url) {
     return "$url failed: " . $res->code . ' ' . $res->message;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
 
 say for $pipeline->('/page/1', '/missing', '/broken', '/page/2');
 # /page/1: page 1
@@ -977,7 +1001,9 @@ async sub fetch ($url) {
     }
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
 
 say for $pipeline->("http://127.0.0.1:$port/");
 # http://127.0.0.1:.../ failed: no response
@@ -1046,7 +1072,9 @@ async sub look_up ($title) {
     return $tx->result->json;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&look_up));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&look_up),
+);
 
 for my $track ($pipeline->('Parklife', 'Dancing Queen')) {
     say "$track->{title}, by $track->{artist}, $track->{year}";
@@ -1122,7 +1150,9 @@ async sub save ($track) {
     return $res->code . ': saved ' . $res->json->{saved};
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&save));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&save),
+);
 
 say for $pipeline->(
     {title => 'Song 2',      artist => 'Blur'},
@@ -1206,7 +1236,9 @@ async sub fetch ($url) {
     }
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
 
 say for $pipeline->('/page/1', '/page/slow', '/page/2');
 # /page/1: page 1
@@ -1261,7 +1293,9 @@ async sub fetch ($url) {
     return $tx->result->text;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
 
 eval { $pipeline->('/page/1') };
 print $@;
@@ -1338,7 +1372,9 @@ async sub fetch ($url) {
     return $response->decoded_content;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
 say 'ready to fetch';    # ready to fetch
 ```
 
@@ -1415,8 +1451,10 @@ async sub fetch ($url) {
     return $tx->result->text;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
-my $pages    = $pipeline->iterator(from_file('urls.txt'));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+);
+my $pages = $pipeline->iterator(from_file('urls.txt'));
 
 say for $pages->all;
 # page 1
@@ -1453,7 +1491,9 @@ use Ekorn::Pipeline;
 use Ekorn::Pipeline::Futures qw(in_futures);
 use Ekorn::Pipeline::Tooling qw(from_file);
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, sub ($url) {"fetched $url"}));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, sub ($url) {"fetched $url"}),
+);
 
 eval { $pipeline->iterator(from_file('no-such-file.txt'))->all };
 print $@;    # Can't read no-such-file.txt: No such file or directory at ... line ...
@@ -1516,8 +1556,10 @@ async sub add_artist ($track) {
     return {%$track, artist => $tx->result->json->{artist}};
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&add_artist));
-my $tracks   = $pipeline->iterator(from_jsonl(file => 'tracks.jsonl'));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&add_artist),
+);
+my $tracks = $pipeline->iterator(from_jsonl(file => 'tracks.jsonl'));
 
 for my $track ($tracks->all) {
     say "$track->{title}, by $track->{artist}: $track->{plays} plays";
@@ -1595,8 +1637,10 @@ async sub artist_of ($row) {
     return "$row->{title} ($row->{plays} plays): " . $tx->result->json->{artist};
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&artist_of));
-my $rows     = $pipeline->iterator(from_csv(file => 'plays.csv', header => 1, munge => 'lc'));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&artist_of),
+);
+my $rows = $pipeline->iterator(from_csv(file => 'plays.csv', header => 1, munge => 'lc'));
 
 say for $rows->all;
 # Parklife (5800 plays): Blur
@@ -1755,8 +1799,10 @@ async sub fetch ($url) {
     return $tx->result->text;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures_any(10, \&fetch));
-my $next     = $pipeline->iterator(from_array('/page/3', '/page/1', '/page/2'));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures_any(10, \&fetch),
+);
+my $next = $pipeline->iterator(from_array('/page/3', '/page/1', '/page/2'));
 
 while (my($page) = $next->()) {
     say "got $page";
@@ -1832,7 +1878,9 @@ async sub fetch ($url) {
     return $tx->result->text;
 }
 
-my $pages = from_file('urls.txt') | in_futures(10, \&fetch) | keep_all;
+my $pages = from_file('urls.txt')
+    | in_futures(10, \&fetch)
+    | keep_all;
 
 say for @$pages;
 # page 1
@@ -2061,7 +2109,10 @@ async sub look_up ($n) {
     return "found $n";
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(5, \&look_up), take(2));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(5, \&look_up),
+    take(2),
+);
 
 say for $pipeline->(1 .. 10);
 say "$finished of 10 look-ups finished";
@@ -2140,7 +2191,10 @@ async sub save ($tracks) {
     return 'saved ' . $tx->result->json->{saved};
 }
 
-my $pipeline = Ekorn::Pipeline->new(batch(2), in_futures(10, \&save));
+my $pipeline = Ekorn::Pipeline->new(
+    batch(2),
+    in_futures(10, \&save),
+);
 
 say for $pipeline->(map { {title => $_} } 'Waterloo', 'Parklife', 'Song 2', 'Tender', 'SOS');
 # saved 2
@@ -2213,7 +2267,9 @@ async sub tracks_of ($album) {
     return map {"$album: $_"} @{ $tx->result->json };
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&tracks_of));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&tracks_of),
+);
 
 say for $pipeline->('Parklife', 'The Great Escape');
 # Parklife: Girls & Boys
@@ -2535,10 +2591,16 @@ async sub fetch ($url) {
 
 my @urls = ('/page/1', '/gone', '/page/2', '/page/3');
 
-my $count = Ekorn::Pipeline->new(in_futures(10, \&fetch), count_items)->(@urls);
+my $count = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+    count_items,
+)->(@urls);
 say "$count pages fetched";    # 3 pages fetched
 
-my $last = Ekorn::Pipeline->new(in_futures(10, \&fetch), keep_last)->(@urls);
+my $last = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+    keep_last,
+)->(@urls);
 say "the last: $last";    # the last: page 3
 ```
 
@@ -2611,7 +2673,10 @@ async sub fetch ($url) {
     return $tx->result->text;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures_any(3, \&fetch), keep_first);
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures_any(3, \&fetch),
+    keep_first,
+);
 
 say scalar $pipeline->('/north/file', '/south/file', '/west/file');    # the file, from south
 ```
@@ -2760,7 +2825,10 @@ async sub fetch ($url) {
     return "$url: " . $tx->result->text;
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch), to_file('pages.txt'));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+    to_file('pages.txt'),
+);
 
 my $written = $pipeline->('/page/1', '/page/2', '/page/3');
 say "$written written";    # 3 written
@@ -3009,14 +3077,19 @@ sub save_to ($path) {
     };
 }
 
-my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch), save_to('pages.txt'));
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&fetch),
+    save_to('pages.txt'),
+);
 
 say scalar $pipeline->('/page/1', '/page/2', '/page/3');    # 3
 
 eval { $pipeline->('/page/4', '/gone') };
 print $@ =~ s( \A .*? \n \s* )()xsr;    # /gone: 404
 
-my $kept = Ekorn::Pipeline->new(count_items)->iterator(from_file('pages.txt'))->();
+my $kept = Ekorn::Pipeline->new(
+    count_items,
+)->iterator(from_file('pages.txt'))->();
 say "pages.txt still has $kept lines";    # pages.txt still has 3 lines
 ```
 
