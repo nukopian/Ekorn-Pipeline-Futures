@@ -5796,8 +5796,8 @@ these messages under DIAGNOSTICS.
 
 B<Where next>
 
-L<Chapter 11|/"11. Questions you may have"> answers the questions people
-ask first, and the appendix says what the recipes, taken together,
+L<Chapter 11|/"11. Questions you may have"> answers questions you may
+have, and the appendix says what the recipes, taken together,
 prove.
 
 =head1 11. Questions you may have

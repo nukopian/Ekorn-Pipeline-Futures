@@ -5709,8 +5709,8 @@ these messages under DIAGNOSTICS.
 
 **Where next**
 
-[Chapter 11](#11-questions-you-may-have) answers the questions people
-ask first, and the appendix says what the recipes, taken together,
+[Chapter 11](#11-questions-you-may-have) answers questions you may
+have, and the appendix says what the recipes, taken together,
 prove.
 
 ## 11. Questions you may have
