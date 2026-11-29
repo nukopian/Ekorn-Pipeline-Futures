@@ -21,6 +21,7 @@ on Linux, macOS and Windows.
 
 ## Contents
 
+- [Before you start: Futures, promises and loops](#before-you-start-futures-promises-and-loops)
 - [1. First steps](#1-first-steps)
 - [2. Web requests, with Mojo::UserAgent](#2-web-requests-with-mojouseragent)
 - [3. Values from Ekorn's sources](#3-values-from-ekorns-sources)
@@ -31,7 +32,119 @@ on Linux, macOS and Windows.
 - [8. Building on it](#8-building-on-it)
 - [9. Whole problems, start to finish](#9-whole-problems-start-to-finish)
 - [10. Limits, and every message explained](#10-limits-and-every-message-explained)
+- [11. Questions you may have](#11-questions-you-may-have)
 - [Appendix: what writing this guide proved, and found](#appendix-what-writing-this-guide-proved-and-found)
+
+## Before you start: Futures, promises and loops
+
+If you've used Futures and event loops before, skip to
+[chapter 1](#1-first-steps). If not, these few short programs show the
+ideas the rest of the guide is built on. Each runs as it stands.
+
+### A Future is an answer that isn't here yet
+
+A *Future* is an object standing for an answer that will come later:
+a web page, say, that's still on its way. Until then, it's *waiting*.
+Once the answer comes, it's *ready*, and you can get the answer from
+it:
+
+```perl
+use v5.36;
+use Future;
+
+my $answer = Future->new;
+say $answer->is_ready ? 'ready' : 'waiting';    # waiting
+
+$answer->done('found Abba');    # the answer comes
+say $answer->is_ready ? 'ready' : 'waiting';    # ready
+say $answer->get;                               # found Abba
+```
+
+Here the program gives the answer itself, with `done`. Usually a
+library gives it: when a web server replies, say. A Future can also
+*fail*, with an error in place of an answer.
+
+### An event loop finishes the Futures
+
+Something has to notice when a reply arrives, or a timer runs out, and
+make the right Future ready. That's an *event loop*. IO::Async's is
+one:
+
+```perl
+use v5.36;
+use IO::Async::Loop;
+
+my $loop  = IO::Async::Loop->new;
+my $timer = $loop->delay_future(after => 0.1);
+say $timer->is_ready ? 'ready' : 'waiting';    # waiting
+
+$timer->get;    # runs the loop until the timer is ready
+say $timer->is_ready ? 'ready' : 'waiting';    # ready
+```
+
+`delay_future` gives a Future that the loop makes ready after a tenth
+of a second. Nothing happens while nobody runs the loop. `get` runs it
+until the Future is ready.
+
+The point of a loop is that it can watch many things at once: a
+hundred timers, or a hundred web requests, each made ready as it
+finishes. Many waits overlap, so they take the time of the longest,
+not of them all added up.
+
+### `async` and `await` write it as ordinary code
+
+Future::AsyncAwait gives you `async sub` and `await`. Called, an
+`async sub` runs at once, up to its first `await`. There it stops, and
+returns a Future of its answer. When what it awaits is ready, the loop
+carries it on from where it stopped:
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+
+my $loop = IO::Async::Loop->new;
+
+async sub look_up ($name) {
+    await $loop->delay_future(after => 0.1);
+    return "found $name";
+}
+
+my $abba = look_up('Abba');
+say $abba->is_ready ? 'ready' : 'waiting';    # waiting
+say $abba->get;                               # found Abba
+```
+
+`look_up('Abba')` doesn't wait: it returns a Future of its answer, the
+string it returns. That's what `in_futures` uses: it calls your block
+for many values, keeps their Futures, and runs the loop while it waits
+for them.
+
+### A promise is Mojolicious's Future
+
+Mojolicious calls the same idea a *promise*, a Mojo::Promise, and has
+its own loop. A promise is *resolved* with an answer, or *rejected*
+with an error, and `then` says what to do with the answer:
+
+```perl
+use v5.36;
+use Mojo::Promise;
+
+my $found;
+Mojo::Promise->timer(0.1)->then(sub { $found = 'found Abba' })->wait;
+say $found;    # found Abba
+```
+
+`Mojo::Promise->timer(0.1)` is resolved after a tenth of a second, on
+Mojo's loop, and `->wait` runs that loop until it is. The stages take
+promises just as they take Futures, as chapter 2 shows.
+
+### Which to choose
+
+Both work with these stages, in the same way. Choose the one your
+other code uses. If there's none yet: for web requests, this guide
+uses Mojolicious's Mojo::UserAgent, as chapter 2 explains; for
+timers and other I/O, IO::Async has a wide range of modules on CPAN.
 
 ## 1. First steps
 
@@ -5573,8 +5686,82 @@ these messages under DIAGNOSTICS.
 
 **Where next**
 
-The appendix says what the recipes, taken together, prove, and what
-writing them found.
+[Chapter 11](#11-questions-you-may-have) answers the questions people
+ask first, and the appendix says what the recipes, taken together,
+prove.
+
+## 11. Questions you may have
+
+### How fast is it?
+
+The stage costs about 6 microseconds a value, on top of the waiting,
+measured on an Apple M2 with Futures that are already ready, against
+0.4 for a plain Ekorn stage. A web request takes thousands of times
+that, so the stage's own cost doesn't show: what you save is the
+waiting, as [See the time it saves](#see-the-time-it-saves) shows.
+
+### How much does it hold in memory?
+
+No more than the first argument's worth of values and their results:
+those waiting, and those ready but waiting their turn. It takes a new
+value from its source only when it has room. A file of a million URLs
+is read as the work goes, never all at once, as
+[Fetch the URLs listed in a file](#fetch-the-urls-listed-in-a-file)
+says.
+
+### Does it start threads, or processes?
+
+No. Everything happens in one process, in one thread: the loop waits
+on many things at once, and the stage runs your blocks one at a time,
+in between. That's why it suits waiting, and not work for the CPU.
+
+### Should I use this, Ekorn::Pipeline::Workers, or neither?
+
+- **Use Ekorn::Pipeline::Futures** when the work is waiting on I/O
+  that a library can do asynchronously, giving Futures or promises:
+  web requests, APIs, anything on IO::Async or Mojolicious.
+- **Use Ekorn::Pipeline::Workers** when the work blocks, as the DBI
+  does, or a module with only a synchronous API, or keeps the CPU busy,
+  such as resizing images. It runs each value in a worker process.
+- **Use neither, an ordinary stage,** when each value's work is quick.
+
+### Which event loops does it work with?
+
+Any whose Futures or promises Future::AsyncAwait's `await` can wait on,
+as the stage waits the same way. This guide shows IO::Async and
+Mojolicious, which its tests run on every change. The stage names no
+loop itself.
+
+### Does it need IO::Async or Mojolicious?
+
+No. Beyond what comes with Perl, Ekorn::Pipeline::Futures needs only
+Ekorn::Pipeline and Future to run. The loop and the clients are yours to choose and install, as each
+recipe's "You'll need" says.
+
+### Does it work on Windows?
+
+Yes. Every recipe in this guide runs on Windows, with Strawberry Perl,
+on every change, as well as on Linux and macOS, and nothing in it
+needed changing for Windows.
+
+### Can I use it in a web app?
+
+Not inside a request's handler, as the app's loop is already running
+there: see [Don't run the stages inside a running loop](#dont-run-the-stages-inside-a-running-loop),
+and [In a Mojolicious app, use Mojo::Promise's `map` instead](#in-a-mojolicious-app-use-mojopromises-map-instead).
+In the app's scripts, its jobs and its tests, which run no loop of
+their own, yes.
+
+### Where can I read more?
+
+- The module's own documentation, Ekorn::Pipeline::Futures, has the
+  rules for a block, what happens on a failure or a stop, and every
+  message.
+- Ekorn::Pipeline's user guide, Ekorn::Pipeline::Manual::HowTo, covers
+  everything around the stage: sources, stages, sinks, and functions
+  that take stages.
+- Future, Future::AsyncAwait, IO::Async and Mojo::Promise each have
+  documentation of their own, for what a block can do.
 
 ## Appendix: what writing this guide proved, and found
 
