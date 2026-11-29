@@ -30,6 +30,8 @@ on Linux, macOS and Windows.
 - [7. When things go wrong](#7-when-things-go-wrong)
 - [8. Building on it](#8-building-on-it)
 - [9. Whole problems, start to finish](#9-whole-problems-start-to-finish)
+- [10. Limits, and every message explained](#10-limits-and-every-message-explained)
+- [Appendix: what writing this guide proved, and found](#appendix-what-writing-this-guide-proved-and-found)
 
 ## 1. First steps
 
@@ -5241,3 +5243,417 @@ in flight wait to be answered. A quick `UPDATE` costs little. If each
 write is slow, gather the answers with `batch`, as in
 [Send values to an API in batches](#send-values-to-an-api-in-batches),
 and write each batch in one transaction.
+
+**Where next**
+
+[Chapter 10](#10-limits-and-every-message-explained) says where the
+stages don't fit, and what each of their messages means.
+
+## 10. Limits, and every message explained
+
+The stages are for programs that run no event loop of their own:
+scripts, batch jobs, scrapers and command-line tools. A pipeline's run
+is synchronous: it runs the loop only while the stage waits. That's
+what lets everything else about Ekorn work as it does, and it's also
+where the limits are.
+
+- [Don't run the stages inside a running loop](#dont-run-the-stages-inside-a-running-loop)
+- [In a Mojolicious app, use Mojo::Promise's `map` instead](#in-a-mojolicious-app-use-mojopromises-map-instead)
+- [Don't run a pipeline inside the block](#dont-run-a-pipeline-inside-the-block)
+- [Every message the stages give](#every-message-the-stages-give)
+
+### Don't run the stages inside a running loop
+
+**The problem**
+
+Your program already runs an event loop: a web app, a server, a bot.
+Can it use these stages in one of its callbacks?
+
+**You'll need**
+
+Ekorn::Pipeline::Futures and Mojolicious:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::IOLoop;
+use Mojo::Promise;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(2, sub ($n) { Mojo::Promise->timer(0.1)->then(sub {"found $n"}) }),
+);
+
+# A callback of Mojo's loop, as a web app's handler would be.
+my $error;
+Mojo::IOLoop->timer(
+    0 => sub {
+        eval { $pipeline->(1, 2) };
+        $error = $@;
+        Mojo::IOLoop->stop;
+    },
+);
+Mojo::IOLoop->start;
+
+print $error;
+# Pipeline stage #1 failed at ... line ...:
+#     Can't wait for a result: its event loop is already running, and a pipeline runs synchronously inside it at ... line ...
+```
+
+**How it works**
+
+To wait, the stage runs the loop its promises belong to, until they're
+ready. Inside a callback, that loop is already running: it's what
+called the callback. Mojo's loop can't run inside itself, so the stage
+croaks, saying why, rather than wait for ever.
+
+**What can go wrong**
+
+Not every loop can say it's running. IO::Async's runs again inside
+itself, so there the pipeline may seem to work. But the loop then runs
+the program's other callbacks in the middle of the pipeline, at times
+your program doesn't expect. Don't rely on it.
+
+Inside a running loop, use the loop's own tools, as the next recipe
+does. Outside one, in a script, a batch job or a test, use these
+stages.
+
+**Where next**
+
+[In a Mojolicious app, use Mojo::Promise's `map` instead](#in-a-mojolicious-app-use-mojopromises-map-instead).
+
+### In a Mojolicious app, use Mojo::Promise's `map` instead
+
+**The problem**
+
+A page of your Mojolicious app needs several requests made, a few at a
+time, and can't use these stages, as its handler runs inside Mojo's
+loop.
+
+**You'll need**
+
+Mojolicious:
+
+```sh
+cpanm Mojolicious
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::IOLoop;
+use Mojo::Promise;
+use Mojo::UserAgent;
+use Mojolicious;
+
+# The user agent the app calls its API with, and the app.
+my $ua  = Mojo::UserAgent->new;
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$ua->server->app($app);
+
+# Each part of the page, from the API, which takes a tenth of a second.
+$app->routes->get(
+    '/part/:n' => sub ($c) {
+        my $tx = $c->render_later->tx;
+        Mojo::IOLoop->timer(0.1 => sub { $c->render(text => 'part ' . $c->param('n')) });
+    },
+);
+
+# The page, fetching its six parts, three at a time, inside Mojo's loop.
+$app->routes->get(
+    '/page' => sub ($c) {
+        $c->render_later;
+        Mojo::Promise->map(
+            {concurrency => 3},
+            sub { $ua->get_p("/part/$_")->then(sub ($tx) { $tx->result->text }) },
+            1 .. 6,
+        )->then(sub (@parts) { $c->render(text => join ', ', map { $_->[0] } @parts) });
+    },
+);
+
+# Ask the app for the page, as a browser would, and wait for it.
+my $page;
+$ua->get_p('/page')->then(sub ($tx) { $page = $tx->result->text })->wait;
+say $page;    # part 1, part 2, part 3, part 4, part 5, part 6
+```
+
+**How it works**
+
+`Mojo::Promise->map({concurrency => 3}, $block, @values)` calls the
+block for each value, with the value in `$_`, keeping up to three of
+its promises waiting at once, and gives a promise of all the results,
+in order. It never runs the loop itself, so it's safe inside a handler.
+
+`$ua` is the app's user agent for the API it calls. Here the API is a
+route of the same app, so the program runs as it stands; in your app,
+it would be the API's own URLs. The last lines ask for the page as a
+browser would, and `->wait` runs Mojo's loop until it's come: that's
+the program, outside the app, so it may wait.
+
+`$c->render_later` tells Mojolicious the page will come later; the
+handler returns at once, and `then` renders the page when every part
+has come. Each result is given as an array, so `$_->[0]` takes the
+text.
+
+It's the same idea as `in_futures`, made for code that's already
+inside the loop. What it doesn't have is everything around the stage:
+Ekorn's sources, stages and sinks, stops, and functions that take your
+stages.
+
+**What can go wrong**
+
+A handler that waits, with `->wait` or a pipeline, holds up every
+other request the app is serving. Keep a handler to promises, and
+return.
+
+**Where next**
+
+[Don't run a pipeline inside the block](#dont-run-a-pipeline-inside-the-block).
+
+### Don't run a pipeline inside the block
+
+**The problem**
+
+Your block itself has several things to wait for, such as each track of
+an album. It's tempting to run a pipeline with `in_futures` inside the
+block. It works, but it costs you the outer stage's concurrency.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures and Mojolicious:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Promise;
+use Time::HiRes qw(time);
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+# Looking a track up takes a second.
+sub look_up ($track) {
+    return Mojo::Promise->timer(1)->then(sub {"found $track"});
+}
+
+my $tracks = Ekorn::Pipeline->new(
+    in_futures(2, \&look_up),
+);
+
+# A mistake: a pipeline run inside the block, for each album.
+my $nested = Ekorn::Pipeline->new(
+    in_futures(
+        3,
+        sub ($album) {
+            my @found = $tracks->("$album 1", "$album 2");
+            return Mojo::Promise->resolve(scalar @found);
+        },
+    ),
+);
+
+# The same work, as two stages in a row.
+my $in_a_row = Ekorn::Pipeline->new(
+    sub ($album) { ("$album 1", "$album 2") },
+    in_futures(6, \&look_up),
+);
+
+my $started = time;
+$nested->(qw(Abba Blur Cream));
+printf "inside the block: %.0f s\n", time - $started;    # inside the block: 3 s
+
+$started = time;
+$in_a_row->(qw(Abba Blur Cream));
+printf "in a row: %.0f s\n", time - $started;    # in a row: 1 s
+```
+
+**How it works**
+
+A pipeline's run is synchronous: calling `$tracks` doesn't return until
+its look-ups are done. So inside the outer block, it waits for one
+album's tracks before the block returns, and the outer stage can't
+start the next album until then. The albums go one at a time: three
+seconds.
+
+Written as two stages in a row, the first turns each album into its
+tracks, and the second looks up to six at once, whichever album
+they're from: one second.
+
+[Wait twice: one request leads to another](#wait-twice-one-request-leads-to-another)
+does the same when the tracks come from a request too.
+
+**What can go wrong**
+
+Run inside the block after an `await`, the inner pipeline is inside the
+loop's callback, as in [Don't run the stages inside a running loop](#dont-run-the-stages-inside-a-running-loop),
+and on Mojo it croaks. Before the first `await`, as here, it works,
+only slowly. Either way, use two stages.
+
+**Where next**
+
+[Every message the stages give](#every-message-the-stages-give).
+
+### Every message the stages give
+
+**The problem**
+
+The stages croaked with a message, and you'd like to know what it
+means, and what to do about it.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures:
+
+```sh
+cpanm Ekorn::Pipeline::Futures
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+for my $mistake (
+    sub { in_futures(0, sub ($n) {$n}) },
+    sub { in_futures(2, 'look_up') },
+    sub { Ekorn::Pipeline->new(in_futures(2, sub ($n) { Future->new }))->(1) },
+) {
+    eval { $mistake->() };
+    print $@ =~ s( \A Pipeline .*? \n \s* )()xsr;
+}
+# Expected a number in flight of 1 or more at ... line ...
+# Expected a code reference at ... line ...
+# Can't wait for a result: it was still waiting after its wait, as no event loop ran for it, or its loop was already running at ... line ...
+```
+
+**How it works**
+
+Each message, what it means, and what to do:
+
+| Message | What to do |
+|---|---|
+| Expected a number in flight of 1 or more | The first argument must be a whole number, 1 or more. |
+| Expected a code reference | The block must be code: a sub, or a reference to one, `\&look_up`, not its name. |
+| Can't wait for a result: its event loop is already running, and a pipeline runs synchronously inside it | The stage was run in a callback of the loop it would wait on: see [Don't run the stages inside a running loop](#dont-run-the-stages-inside-a-running-loop). |
+| Can't wait for a result: it was still waiting after its wait, as no event loop ran for it, or its loop was already running | What the block gave was still waiting after the stage waited on it. |
+
+The last one most often means the block gave something that no loop
+will ever finish: here, `Future->new`, a plain Future that nothing
+completes. It can also mean a Future tied to a loop that was already
+running and couldn't say so.
+
+`s( \A Pipeline .*? \n \s* )()xsr` takes off the first line of a
+failure in a run, which names your program's line, so that only the
+message is printed.
+
+**What can go wrong**
+
+The first two croak as the stage is made, so they name the line that
+made it. The last two come as the run waits, so they come after
+"Pipeline stage #1 failed at ...", which names the line that ran the
+pipeline.
+
+Messages from your own block, or from a library it calls, are passed on
+as they were. The module's documentation, Ekorn::Pipeline::Futures, has
+these messages under DIAGNOSTICS.
+
+**Where next**
+
+The appendix says what the recipes, taken together, prove, and what
+writing them found.
+
+## Appendix: what writing this guide proved, and found
+
+Every program in this guide is a test. Each runs as it stands, alone,
+on Linux, macOS and Windows, on every change to the module, and must
+print exactly what it says it prints. So, taken together, the recipes
+check the stages' promises from a reader's side, with real loops,
+clients and Ekorn's own parts. Writing them also found things that
+needed changing, and traps that a reader can still fall into.
+
+### What the recipes prove
+
+| What the stages promise | Recipes that show it |
+|---|---|
+| Up to the number given are waiting at once, and no more | [Run three slow look-ups at once](#run-three-slow-look-ups-at-once), [See the time it saves](#see-the-time-it-saves), [Choose how many run at once](#choose-how-many-run-at-once) |
+| `in_futures` gives results in the order the values came | [Get the results in the order the values came](#get-the-results-in-the-order-the-values-came), [Fetch numbered pages until one comes back empty](#fetch-numbered-pages-until-one-comes-back-empty) |
+| `in_futures_as_ready` gives each result as soon as it's ready | [Get each result as soon as it's ready](#get-each-result-as-soon-as-its-ready), [Take the answer from whichever server is quickest](#take-the-answer-from-whichever-server-is-quickest) |
+| Each result knows the value it came from | [Know which value each result came from](#know-which-value-each-result-came-from), [Know it when the results come in any order](#know-it-when-the-results-come-in-any-order) |
+| Any loop that `await` knows, with nothing between | [Use Mojolicious instead of IO::Async](#use-mojolicious-instead-of-ioasync), and chapters 1 and 2 |
+| A failure takes its turn, after the results before it | [See a failure stop the run, in its turn](#see-a-failure-stop-the-run-in-its-turn) |
+| A stop takes its turn, with its values | [Stop the run from inside the block](#stop-the-run-from-inside-the-block) |
+| A stop after the stage cancels what's waiting, where it can be | [Stop after the first few, and cancel the rest](#stop-after-the-first-few-and-cancel-the-rest), [Take the answer from whichever server is quickest](#take-the-answer-from-whichever-server-is-quickest) |
+| A failure met in the flush loses the results taken with it | [Know what a failure at the end costs](#know-what-a-failure-at-the-end-costs) |
+| An error object is passed on as it is | [Tell an error object from an error message](#tell-an-error-object-from-an-error-message) |
+| The stage is a stage like any other, beside all of Ekorn's parts | chapters 3, 4, 5 and 8: sources, stages, sinks, iterators, chains, named pipelines, pipelines as stages, feeds, and a run for each key |
+| Inside a running loop, it croaks, saying why | [Don't run the stages inside a running loop](#dont-run-the-stages-inside-a-running-loop), [Every message the stages give](#every-message-the-stages-give) |
+
+### What writing them found
+
+Some of what the recipes found changed the module before it was ever
+released:
+
+- **The stages are exported by default.** Every recipe needed
+  `qw(in_futures)`, and leaving it off failed only when the stage was
+  made, so the module now exports both, as Ekorn::Pipeline::Stop does
+  `Stop`. This guide still names what each program uses.
+- **`in_futures_any` became `in_futures_as_ready`.** The old name read
+  like Future's `needs_any`, which finishes at the first, and the guide
+  had to say twice that it doesn't. A future is *ready* when it's done,
+  failed or cancelled, which is when this stage passes a result on.
+- **A failure that's a string is passed on as it was given.** A
+  rejection such as Mojo's "Connection refused" used to name a line
+  inside the stage, which told you nothing.
+- **This guide uses Mojo::UserAgent, not Net::Async::HTTP.** Version
+  0.50 of Net::Async::HTTP leaves a request waiting a round for a busy
+  connection, as [A note on Net::Async::HTTP](#a-note-on-netasynchttp)
+  explains; it's been reported to its author.
+
+Others are traps that remain, as they come from Perl or the libraries,
+not from the stages. Each has a recipe:
+
+- **`sleep` stops everything, silently.** Wait with `await`, as
+  [Run three slow look-ups at once](#run-three-slow-look-ups-at-once)
+  shows.
+- **`$_` and the run's context belong to another value after an
+  `await`.** Read them before the first `await`, as
+  [Name the value, rather than reading `$_` after waiting](#name-the-value-rather-than-reading-_-after-waiting)
+  and [Ask before the first `await`, not after](#ask-before-the-first-await-not-after)
+  show.
+- **`use Mojo::Base` turns warnings back on,** so
+  `use experimental qw(try)` must come after it, as
+  [Check each response's status](#check-each-responses-status) says.
+- **A pipeline run inside the block runs one value at a time.** Use two
+  stages, as [Don't run a pipeline inside the block](#dont-run-a-pipeline-inside-the-block)
+  shows.
+- **A failure near the end can take results with it.** Catch failures
+  in the block, as
+  [Keep going: turn each failure into a result](#keep-going-turn-each-failure-into-a-result)
+  does.
+- **A Mojo::Promise can't be cancelled,** so requests already sent go
+  on after a stop. The first argument to `in_futures` is the most that
+  can be wasted.
+- **`from_csv` needs Text::CSV,** which Ekorn::Pipeline only
+  recommends for now: install it yourself, as the CSV recipes say.
+- **A Mojolicious app's handler can't use these stages.** Use
+  `Mojo::Promise->map`, as
+  [In a Mojolicious app, use Mojo::Promise's `map` instead](#in-a-mojolicious-app-use-mojopromises-map-instead)
+  does.
+
+The whole account, with each decision taken and why, is in
+Ekorn-Pipeline's change record for these stages,
+[2026-0064](https://github.com/nukopian/Ekorn-Pipeline/blob/develop/docs/changes/2026-0064-future-stages.md).
