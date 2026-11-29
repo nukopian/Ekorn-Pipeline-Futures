@@ -24,6 +24,7 @@ on Linux, macOS and Windows.
 - [1. First steps](#1-first-steps)
 - [2. Web requests, with Mojo::UserAgent](#2-web-requests-with-mojouseragent)
 - [3. Values from Ekorn's sources](#3-values-from-ekorns-sources)
+- [4. Ekorn's stages, before and after](#4-ekorns-stages-before-and-after)
 
 ## 1. First steps
 
@@ -1458,8 +1459,8 @@ print $@;    # Can't read no-such-file.txt: No such file or directory at ... lin
 ```
 
 A blank line in the file is a value too: an empty URL, which fails.
-Chapter 4 shows how to drop blank lines, and comments, before they
-reach the stage.
+[Drop blank lines and comments before they're fetched](#drop-blank-lines-and-comments-before-theyre-fetched)
+shows how to drop them before they reach the stage.
 
 **Where next**
 
@@ -1856,4 +1857,614 @@ says more.
 
 **Where next**
 
-Chapter 4 puts Ekorn's other stages before and after `in_futures`.
+[Chapter 4](#4-ekorns-stages-before-and-after) puts Ekorn's other
+stages before and after `in_futures`.
+
+## 4. Ekorn's stages, before and after
+
+`in_futures` is one stage among others. Put Ekorn's stages before it,
+and they choose and shape what it's given. Put them after it, and they
+work on its results, as they arrive, in order. Nothing about either
+changes because the stage in the middle waits.
+
+- [Drop blank lines and comments before they're fetched](#drop-blank-lines-and-comments-before-theyre-fetched)
+- [Keep only the results you want](#keep-only-the-results-you-want)
+- [Stop after the first few, and cancel the rest](#stop-after-the-first-few-and-cancel-the-rest)
+- [Send values to an API in batches](#send-values-to-an-api-in-batches)
+- [Turn one response into several results](#turn-one-response-into-several-results)
+- [Wait twice: one request leads to another](#wait-twice-one-request-leads-to-another)
+- [Count what goes in and what comes out](#count-what-goes-in-and-what-comes-out)
+- [See every result while debugging](#see-every-result-while-debugging)
+
+### Drop blank lines and comments before they're fetched
+
+**The problem**
+
+Your file of URLs has blank lines and comments in it, to keep it
+readable. They aren't URLs, and shouldn't be fetched.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(drop_if from_file);
+
+# A file of URLs to try it with, with a comment and a blank line.
+open my $out, '>', 'urls.txt' or die "Can't write urls.txt: $!\n";
+print {$out} "# The pages to check\n/page/1\n\n/page/2\n";
+close $out or die "Can't write urls.txt: $!\n";
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against. Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx = await $ua->get_p($url);
+    return $tx->result->text;
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    drop_if { m( \A \s* (?: \# | \z ) )x },
+    in_futures(10, \&fetch),
+);
+
+say for $pipeline->iterator(from_file('urls.txt'))->all;
+# page 1
+# page 2
+```
+
+**How it works**
+
+`drop_if { ... }` drops each value its block is true for, with the
+value in `$_`, and passes the rest on. Here, the block is true for a
+line that's empty, only spaces, or starts with `#`.
+
+Because `drop_if` comes first, `in_futures` never sees those lines, so
+nothing is fetched for them.
+
+**What can go wrong**
+
+A regular expression without `\A` and `\z` matches anywhere in the
+line, not the whole of it. `m( \# )x` would drop a URL with a `#` in
+it, such as `/page#top`.
+
+**Where next**
+
+[Keep only the results you want](#keep-only-the-results-you-want).
+
+### Keep only the results you want
+
+**The problem**
+
+You've fetched a list of records, but you only want some of them: the
+ones that match a test you can only apply once you have the answer.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(take_if);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against. Leave this part out, and use your own.
+my %year = ('Dancing Queen' => 1976, 'Parklife' => 1994, 'Song 2' => 1997);
+my $app  = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/track' => sub ($c) {
+        my $title = $c->param('title');
+        $c->render(json => {title => $title, year => $year{$title}});
+    },
+);
+$ua->server->app($app);
+
+async sub look_up ($title) {
+    my $tx = await $ua->get_p('/track' => form => {title => $title});
+    return $tx->result->json;
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&look_up),
+    take_if { $_->{year} >= 1990 },
+);
+
+for my $track ($pipeline->('Dancing Queen', 'Parklife', 'Song 2')) {
+    say "$track->{title}, $track->{year}";
+}
+# Parklife, 1994
+# Song 2, 1997
+```
+
+**How it works**
+
+`take_if { ... }` is `drop_if`'s opposite: it passes on each value its
+block is true for, and drops the rest.
+
+After `in_futures`, the values it sees are the results: here, the
+hashes the API gave. So it can test what only the answer knows, such as
+a track's year.
+
+**What can go wrong**
+
+A result dropped after the stage was still fetched. When you can tell
+from the value alone that it isn't wanted, drop it before, as the
+previous recipe does, and save the request.
+
+**Where next**
+
+[Stop after the first few, and cancel the rest](#stop-after-the-first-few-and-cancel-the-rest).
+
+### Stop after the first few, and cancel the rest
+
+**The problem**
+
+You only need the first few results. Once you have them, the look-ups
+still waiting are wasted, and you'd like them stopped.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Future::AsyncAwait and IO::Async:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Future::AsyncAwait IO::Async
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(take);
+
+my $loop     = IO::Async::Loop->new;
+my $finished = 0;
+
+# Look-up N takes N tenths of a second, and counts itself when it's done.
+async sub look_up ($n) {
+    await $loop->delay_future(after => $n / 10);
+    $finished++;
+    return "found $n";
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(5, \&look_up), take(2));
+
+say for $pipeline->(1 .. 10);
+say "$finished of 10 look-ups finished";
+# found 1
+# found 2
+# 2 of 10 look-ups finished
+```
+
+**How it works**
+
+`take(2)` passes on two values, then stops the run.
+
+When the run stops, `in_futures` cancels the look-ups it's still
+waiting for. Cancelling an `async sub`'s Future cancels what it's
+waiting on, here a timer, so those look-ups never reach `$finished++`.
+Look-ups 6 to 10 were never started at all.
+
+This uses IO::Async's timers, as their Futures can be cancelled.
+
+**What can go wrong**
+
+A Mojo::Promise can't be cancelled. With Mojo::UserAgent, requests
+already sent go on to the end, after the run has stopped, and their
+answers are thrown away. Nothing goes wrong, but the requests aren't
+saved. The first argument to `in_futures` is the most that can be
+wasted.
+
+**Where next**
+
+[Send values to an API in batches](#send-values-to-an-api-in-batches).
+
+### Send values to an API in batches
+
+**The problem**
+
+Your API takes many records in one request, and limits how many
+requests you make. Sending a request for each record would be slow,
+and might be refused.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(batch);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, which saves a list of tracks at once.
+# Leave this part out, and use your own.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->post(
+    '/tracks' => sub ($c) {
+        my $tracks = $c->req->json;
+        $c->render(json => {saved => scalar @$tracks});
+    },
+);
+$ua->server->app($app);
+
+# Send a batch of tracks in one request.
+async sub save ($tracks) {
+    my $tx = await $ua->post_p('/tracks' => json => $tracks);
+    return 'saved ' . $tx->result->json->{saved};
+}
+
+my $pipeline = Ekorn::Pipeline->new(batch(2), in_futures(10, \&save));
+
+say for $pipeline->(map { {title => $_} } 'Waterloo', 'Parklife', 'Song 2', 'Tender', 'SOS');
+# saved 2
+# saved 2
+# saved 1
+```
+
+**How it works**
+
+`batch(2)` gathers values into arrays of two, and passes each array on
+as one value. The last array is shorter if there aren't enough to fill
+it.
+
+So `in_futures` gets three values, not five: each an array of tracks,
+which `save` sends as one JSON list.
+
+**What can go wrong**
+
+`batch` holds values back until it has a full batch. A run that stops
+early, or a source that's slow, means a batch waits. That's what a
+batch is for, but it's worth knowing when results seem late.
+
+**Where next**
+
+[Turn one response into several results](#turn-one-response-into-several-results).
+
+### Turn one response into several results
+
+**The problem**
+
+Each request gives you a list: the tracks on an album, the links on a
+page. You want each item in the list to go on as a result of its own.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, which lists an album's tracks. Leave this
+# part out, and use your own.
+my %tracks = (
+    'Parklife'       => ['Girls & Boys', 'Tracy Jacks'],
+    'The Great Escape' => ['Stereotypes', 'Country House', 'Charmless Man'],
+);
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/album' => sub ($c) { $c->render(json => $tracks{ $c->param('title') }) },
+);
+$ua->server->app($app);
+
+# Give each track on an album, as a result of its own.
+async sub tracks_of ($album) {
+    my $tx = await $ua->get_p('/album' => form => {title => $album});
+    return map {"$album: $_"} @{ $tx->result->json };
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&tracks_of));
+
+say for $pipeline->('Parklife', 'The Great Escape');
+# Parklife: Girls & Boys
+# Parklife: Tracy Jacks
+# The Great Escape: Stereotypes
+# The Great Escape: Country House
+# The Great Escape: Charmless Man
+```
+
+**How it works**
+
+An `async sub` can return a list. The stage passes each item on as a
+result of its own, in the order of the list, as any Ekorn stage does
+with the values it returns.
+
+Return an empty list, and that value gives no results at all.
+
+**What can go wrong**
+
+Return a reference to the list, `return [ ... ]`, and it's one result:
+the whole array. That's what you want when the stages after it expect
+a list, and not otherwise.
+
+**Where next**
+
+[Wait twice: one request leads to another](#wait-twice-one-request-leads-to-another).
+
+### Wait twice: one request leads to another
+
+**The problem**
+
+What you fetch first tells you what to fetch next: an album's tracks,
+then each track's details. Both steps are slow, and you'd like each to
+run several at once.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, with albums and tracks. Leave this part out,
+# and use your own.
+my %tracks = (Parklife => ['Girls & Boys', 'Parklife'], Blur => ['Song 2']);
+my %length = ('Girls & Boys' => '4:50', 'Parklife' => '3:05', 'Song 2' => '2:02');
+my $app    = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/album' => sub ($c) { $c->render(json => $tracks{ $c->param('title') }) });
+$app->routes->get('/track' => sub ($c) { $c->render(text => $length{ $c->param('title') }) });
+$ua->server->app($app);
+
+async sub tracks_of ($album) {
+    my $tx = await $ua->get_p('/album' => form => {title => $album});
+    return @{ $tx->result->json };
+}
+
+async sub length_of ($track) {
+    my $tx = await $ua->get_p('/track' => form => {title => $track});
+    return "$track, " . $tx->result->text;
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(5,  \&tracks_of),
+    in_futures(10, \&length_of),
+);
+
+say for $pipeline->('Parklife', 'Blur');
+# Girls & Boys, 4:50
+# Parklife, 3:05
+# Song 2, 2:02
+```
+
+**How it works**
+
+Each `in_futures` is a stage of its own, with its own limit. The first
+fetches albums, five at a time. Each track it gives goes on to the
+second, which fetches tracks, ten at a time.
+
+Both stages wait on the same loop, so while the second is waiting for
+tracks, the first's requests carry on too.
+
+The order holds all the way through: tracks come out in the order of
+their albums, and in each album's order.
+
+**What can go wrong**
+
+Two limits multiply what can be in flight: here, up to five album
+requests and ten track requests at once, fifteen in all, to what may be
+the same server. Count both when you choose them.
+
+**Where next**
+
+[Count what goes in and what comes out](#count-what-goes-in-and-what-comes-out).
+
+### Count what goes in and what comes out
+
+**The problem**
+
+At the end of a run, you'd like to know how many values went in, and
+how many results came out: how many pages were checked, and how many
+were fine.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(count_into take_if);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against, where only /page/N works. Leave this part
+# out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+$ua->server->app($app);
+
+# Give a URL with its status.
+async sub check ($url) {
+    my $tx = await $ua->get_p($url);
+    return {url => $url, ok => $tx->result->is_success};
+}
+
+my($checked, $fine);
+my $pipeline = Ekorn::Pipeline->new(
+    count_into(\$checked),
+    in_futures(10, \&check),
+    take_if { $_->{ok} },
+    count_into(\$fine),
+);
+
+my @fine = $pipeline->('/page/1', '/gone', '/page/2', '/old');
+say "$fine of $checked pages are fine";    # 2 of 4 pages are fine
+```
+
+**How it works**
+
+`count_into(\$checked)` counts each value that goes by into
+`$checked`, and passes it on. It sets the count to 0 as each run
+starts.
+
+The first counts the URLs going into `in_futures`. The second, after
+`take_if`, counts the results that were kept.
+
+**What can go wrong**
+
+Give `count_into` a reference, `\$checked`, not the variable itself.
+It needs to know where to count, not what's there now.
+
+**Where next**
+
+[See every result while debugging](#see-every-result-while-debugging).
+
+### See every result while debugging
+
+**The problem**
+
+Something's wrong with your results, and you'd like to see exactly
+what the stage gives, without changing what the program does.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(dump_to);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against. Leave this part out, and use your own.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/track' => sub ($c) { $c->render(json => {title => $c->param('title'), year => 1994}) },
+);
+$ua->server->app($app);
+
+async sub look_up ($title) {
+    my $tx = await $ua->get_p('/track' => form => {title => $title});
+    return $tx->result->json;
+}
+
+# Dump each result into $dumped, to print once the run is over.
+open my $out, '>', \my $dumped or die "Can't write the dump: $!\n";
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(10, \&look_up),
+    dump_to($out),
+);
+
+my @tracks = $pipeline->('Parklife');
+print $dumped;
+# {
+#   'title' => 'Parklife',
+#   'year' => 1994
+# }
+```
+
+**How it works**
+
+`dump_to($out)` writes each value that goes by to the filehandle
+`$out`, laid out with Data::Dumper, its keys sorted, and passes the
+value on unchanged. Here, `$out` writes into the string `$dumped`.
+Leave out the filehandle, `dump_to()`, and it writes to STDERR, which
+keeps the dumps apart from your program's own output: that's the usual
+way while debugging.
+
+Put it anywhere in the pipeline: before `in_futures` to see what it's
+given, after to see what it gives.
+
+**What can go wrong**
+
+If Text::Redact::Secrets is installed, `dump_to` hides anything that
+looks like a secret, such as a password or a token, in what it writes.
+That's on purpose. Ekorn's own user guide says how to turn it off
+while you're debugging.
