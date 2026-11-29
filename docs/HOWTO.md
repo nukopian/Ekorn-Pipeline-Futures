@@ -776,7 +776,12 @@ my $pipeline = Ekorn::Pipeline->new(
 );
 my $started = time;
 
-say for $pipeline->('/page/1', '/page/2', '/page/3', '/page/4');
+say for $pipeline->(
+    '/page/1',
+    '/page/2',
+    '/page/3',
+    '/page/4',
+);
 # page 1
 # page 2
 # page 3
@@ -875,7 +880,10 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&fetch),
 );
 
-say for $pipeline->('/page/1', '/page/22');
+say for $pipeline->(
+    '/page/1',
+    '/page/22',
+);
 # page 1, 6 characters
 # page 22, 7 characters
 ```
@@ -949,7 +957,12 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&fetch),
 );
 
-say for $pipeline->('/page/1', '/missing', '/broken', '/page/2');
+say for $pipeline->(
+    '/page/1',
+    '/missing',
+    '/broken',
+    '/page/2',
+);
 # /page/1: page 1
 # /missing failed: 404 Not Found
 # /broken failed: 500 Internal Server Error
@@ -1077,7 +1090,10 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&look_up),
 );
 
-for my $track ($pipeline->('Parklife', 'Dancing Queen')) {
+for my $track ($pipeline->(
+    'Parklife',
+    'Dancing Queen',
+)) {
     say "$track->{title}, by $track->{artist}, $track->{year}";
 }
 # Parklife, by Blur, 1994
@@ -1241,7 +1257,11 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&fetch),
 );
 
-say for $pipeline->('/page/1', '/page/slow', '/page/2');
+say for $pipeline->(
+    '/page/1',
+    '/page/slow',
+    '/page/2',
+);
 # /page/1: page 1
 # /page/slow failed: Request timeout at ... line ...
 # /page/2: page 2
@@ -1803,7 +1823,11 @@ async sub fetch ($url) {
 my $pipeline = Ekorn::Pipeline->new(
     in_futures_any(10, \&fetch),
 );
-my $next = $pipeline->iterator(from_array('/page/3', '/page/1', '/page/2'));
+my $next = $pipeline->iterator(from_array(
+    '/page/3',
+    '/page/1',
+    '/page/2',
+));
 
 while (my($page) = $next->()) {
     say "got $page";
@@ -2049,7 +2073,11 @@ my $pipeline = Ekorn::Pipeline->new(
     take_if { $_->{year} >= 1990 },
 );
 
-for my $track ($pipeline->('Dancing Queen', 'Parklife', 'Song 2')) {
+for my $track ($pipeline->(
+    'Dancing Queen',
+    'Parklife',
+    'Song 2',
+)) {
     say "$track->{title}, $track->{year}";
 }
 # Parklife, 1994
@@ -2197,7 +2225,13 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&save),
 );
 
-say for $pipeline->(map { {title => $_} } 'Waterloo', 'Parklife', 'Song 2', 'Tender', 'SOS');
+say for $pipeline->(
+    {title => 'Waterloo'},
+    {title => 'Parklife'},
+    {title => 'Song 2'},
+    {title => 'Tender'},
+    {title => 'SOS'},
+);
 # saved 2
 # saved 2
 # saved 1
@@ -2272,7 +2306,10 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&tracks_of),
 );
 
-say for $pipeline->('Parklife', 'The Great Escape');
+say for $pipeline->(
+    'Parklife',
+    'The Great Escape',
+);
 # Parklife: Girls & Boys
 # Parklife: Tracy Jacks
 # The Great Escape: Stereotypes
@@ -2351,7 +2388,10 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(10, \&length_of),
 );
 
-say for $pipeline->('Parklife', 'Blur');
+say for $pipeline->(
+    'Parklife',
+    'Blur',
+);
 # Girls & Boys, 4:50
 # Parklife, 3:05
 # Song 2, 2:02
@@ -2429,7 +2469,12 @@ my $pipeline = Ekorn::Pipeline->new(
     count_into(\$fine),
 );
 
-my @fine = $pipeline->('/page/1', '/gone', '/page/2', '/old');
+my @fine = $pipeline->(
+    '/page/1',
+    '/gone',
+    '/page/2',
+    '/old',
+);
 say "$fine of $checked pages are fine";    # 2 of 4 pages are fine
 ```
 
@@ -2590,7 +2635,12 @@ async sub fetch ($url) {
     return $tx->result->is_success ? $tx->result->text : ();
 }
 
-my @urls = ('/page/1', '/gone', '/page/2', '/page/3');
+my @urls = (
+    '/page/1',
+    '/gone',
+    '/page/2',
+    '/page/3',
+);
 
 my $count = Ekorn::Pipeline->new(
     in_futures(10, \&fetch),
@@ -2679,7 +2729,12 @@ my $pipeline = Ekorn::Pipeline->new(
     keep_first,
 );
 
-say scalar $pipeline->('/north/file', '/south/file', '/west/file');    # the file, from south
+say scalar $pipeline->(
+    '/north/file',
+    '/south/file',
+    '/west/file',
+);
+# the file, from south
 ```
 
 **How it works**
@@ -2831,7 +2886,11 @@ my $pipeline = Ekorn::Pipeline->new(
     to_file('pages.txt'),
 );
 
-my $written = $pipeline->('/page/1', '/page/2', '/page/3');
+my $written = $pipeline->(
+    '/page/1',
+    '/page/2',
+    '/page/3',
+);
 say "$written written";    # 3 written
 
 open my $in, '<', 'pages.txt' or die "Can't read pages.txt: $!\n";
@@ -2911,7 +2970,10 @@ my $pipeline = Ekorn::Pipeline->new(
     to_jsonl(file => 'tracks.jsonl', json => {canonical => 1}),
 );
 
-my $written = $pipeline->('Parklife', 'Waterloo');
+my $written = $pipeline->(
+    'Parklife',
+    'Waterloo',
+);
 say "$written written";    # 2 written
 
 open my $in, '<', 'tracks.jsonl' or die "Can't read tracks.jsonl: $!\n";
@@ -2990,7 +3052,10 @@ my $pipeline = Ekorn::Pipeline->new(
     to_csv(file => 'tracks.csv', header => [qw(title year)]),
 );
 
-my $written = $pipeline->('Parklife', 'Knowing Me, Knowing You');
+my $written = $pipeline->(
+    'Parklife',
+    'Knowing Me, Knowing You',
+);
 say "$written written";    # 2 written
 
 open my $in, '<', 'tracks.csv' or die "Can't read tracks.csv: $!\n";
@@ -3083,9 +3148,19 @@ my $pipeline = Ekorn::Pipeline->new(
     save_to('pages.txt'),
 );
 
-say scalar $pipeline->('/page/1', '/page/2', '/page/3');    # 3
+say scalar $pipeline->(
+    '/page/1',
+    '/page/2',
+    '/page/3',
+);
+# 3
 
-eval { $pipeline->('/page/4', '/gone') };
+eval {
+    $pipeline->(
+        '/page/4',
+        '/gone',
+    );
+};
 print $@ =~ s( \A .*? \n \s* )()xsr;    # /gone: 404
 
 my $kept = Ekorn::Pipeline->new(
@@ -3186,7 +3261,10 @@ my $pipeline = Ekorn::Pipeline->new(
     sub ($length) { result_original . " is $length characters long" },
 );
 
-say for $pipeline->('/page/1', '/page/22');
+say for $pipeline->(
+    '/page/1',
+    '/page/22',
+);
 # /page/1 is 6 characters long
 # /page/22 is 7 characters long
 ```
@@ -3377,7 +3455,10 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(3, \&fetch),
 );
 
-say for $pipeline->({id => 1, title => 'Parklife'}, {id => 2, title => 'Waterloo'});
+say for $pipeline->(
+    {id => 1, title => 'Parklife'},
+    {id => 2, title => 'Waterloo'},
+);
 # /track/1, for Parklife
 # /track/2, for Waterloo
 ```
@@ -3420,7 +3501,10 @@ my $pipeline = Ekorn::Pipeline->new(
     in_futures(3, \&fetch),
 );
 
-say for $pipeline->({id => 1, title => 'Parklife'}, {id => 2, title => 'Waterloo'});
+say for $pipeline->(
+    {id => 1, title => 'Parklife'},
+    {id => 2, title => 'Waterloo'},
+);
 # /track/1, for no track at all
 # /track/2, for no track at all
 ```
