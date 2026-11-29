@@ -117,6 +117,9 @@ jobs:
           distribution: ${{ runner.os == 'Windows' && 'strawberry' || 'default' }}
           install-modules-with: cpanm
           install-modules-args: --with-recommends
+          # What the recipes use beyond the test recommends: the
+          # cpanfile's develop requires, less what only maintainers need.
+          install-modules: Text::CSV
       - name: prove
         timeout-minutes: 10
         run: prove -l xt/howto.t xt/manuals.t

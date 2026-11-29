@@ -36,6 +36,8 @@ on develop => sub {
     requires 'Net::Async::HTTP::Server';
     requires 'Mojolicious';
     requires 'Future::Mojo';
+    # Ekorn::Pipeline's from_csv, which Ekorn only recommends.
+    requires 'Text::CSV';
 
     requires 'Devel::Cover';
     # The version that writes META.json, which Minilla names in it, so

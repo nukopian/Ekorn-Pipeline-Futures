@@ -1,6 +1,6 @@
 # Ekorn::Pipeline::Futures user guide
 
-<!-- stopwords: Ekorn macOS -->
+<!-- stopwords: Ekorn macOS bitwise -->
 
 Ekorn::Pipeline::Futures gives you two stages, `in_futures` and
 `in_futures_any`. Each one lets a pipeline wait on many slow things at
@@ -23,6 +23,7 @@ on Linux, macOS and Windows.
 
 - [1. First steps](#1-first-steps)
 - [2. Web requests, with Mojo::UserAgent](#2-web-requests-with-mojouseragent)
+- [3. Values from Ekorn's sources](#3-values-from-ekorns-sources)
 
 ## 1. First steps
 
@@ -1341,3 +1342,518 @@ say 'ready to fetch';    # ready to fetch
 
 This guide will add recipes for Net::Async::HTTP once a version without
 the extra round is released.
+
+**Where next**
+
+[Chapter 3](#3-values-from-ekorns-sources) takes the values from files
+and other sources, rather than a list in the program.
+
+## 3. Values from Ekorn's sources
+
+So far, every program has given the pipeline a list it already had.
+Often, though, the values are somewhere else: in a file, in JSON or CSV,
+or made one at a time. Ekorn::Pipeline's *sources* read them, and its
+*iterator* pulls them through the stages a value at a time.
+
+The two work together with `in_futures`: the stage pulls a new value
+from the source only when it has room for another, so a long file is
+read as the work goes, not all at once.
+
+Each program writes a small file to read, so that it runs as it
+stands. With your own file, leave that part out.
+
+- [Fetch the URLs listed in a file](#fetch-the-urls-listed-in-a-file)
+- [Look up each record in a JSON Lines file](#look-up-each-record-in-a-json-lines-file)
+- [Look up each row of a CSV file](#look-up-each-row-of-a-csv-file)
+- [Fetch numbered pages until one comes back empty](#fetch-numbered-pages-until-one-comes-back-empty)
+- [Handle each result as soon as it comes](#handle-each-result-as-soon-as-it-comes)
+- [Write the whole thing as one chain, with `|`](#write-the-whole-thing-as-one-chain-with-)
+
+### Fetch the URLs listed in a file
+
+**The problem**
+
+You have a file of URLs, one to a line, and you'd like to fetch them
+all, several at a time.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(from_file);
+
+# A file of URLs to try it with, one to a line. Use your own.
+open my $out, '>', 'urls.txt' or die "Can't write urls.txt: $!\n";
+print {$out} "/page/1\n/page/2\n/page/3\n";
+close $out or die "Can't write urls.txt: $!\n";
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against. Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx = await $ua->get_p($url);
+    return $tx->result->text;
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $pages    = $pipeline->iterator(from_file('urls.txt'));
+
+say for $pages->all;
+# page 1
+# page 2
+# page 3
+```
+
+**How it works**
+
+`from_file('urls.txt')` is a source: it reads the file a line at a
+time, and gives each line without its line ending. It comes from
+Ekorn::Pipeline::Tooling, which gathers Ekorn's sources, stages and
+sinks in one place, so the `use` line names it.
+
+`$pipeline->iterator(...)` joins the pipeline to the source, and gives
+an *iterator*: something you pull results from. `->all` pulls every
+result there is, and gives them as a list.
+
+The stage reads a line only when it has room to start another request.
+With up to ten at once, it reads ten lines, then one more each time a
+request finishes. A file of a million URLs is never all in memory.
+
+`from_file` opens the file as the run starts, and closes it as the run
+ends, however it ends.
+
+**What can go wrong**
+
+If the file isn't there, the run croaks as it starts, with Perl's own
+reason:
+
+```perl
+use v5.36;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(from_file);
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, sub ($url) {"fetched $url"}));
+
+eval { $pipeline->iterator(from_file('no-such-file.txt'))->all };
+print $@;    # Can't read no-such-file.txt: No such file or directory at ... line ...
+```
+
+A blank line in the file is a value too: an empty URL, which fails.
+Chapter 4 shows how to drop blank lines, and comments, before they
+reach the stage.
+
+**Where next**
+
+[Look up each record in a JSON Lines file](#look-up-each-record-in-a-json-lines-file).
+
+### Look up each record in a JSON Lines file
+
+**The problem**
+
+Your values are records, kept as JSON Lines: one JSON object to a
+line. For each, you want to call an API with one of its fields.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(from_jsonl);
+
+# A JSON Lines file to try it with. Use your own.
+open my $out, '>', 'tracks.jsonl' or die "Can't write tracks.jsonl: $!\n";
+print {$out} qq({"title":"Parklife","plays":5800}\n{"title":"Waterloo","plays":8000}\n);
+close $out or die "Can't write tracks.jsonl: $!\n";
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, which gives a title's artist. Leave this
+# part out, and use your own.
+my %artist = (Parklife => 'Blur', Waterloo => 'Abba');
+my $app    = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/artist' => sub ($c) { $c->render(json => {artist => $artist{ $c->param('title') }}) },
+);
+$ua->server->app($app);
+
+# Add the artist to a track, from the API.
+async sub add_artist ($track) {
+    my $tx = await $ua->get_p('/artist' => form => {title => $track->{title}});
+    return {%$track, artist => $tx->result->json->{artist}};
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&add_artist));
+my $tracks   = $pipeline->iterator(from_jsonl(file => 'tracks.jsonl'));
+
+for my $track ($tracks->all) {
+    say "$track->{title}, by $track->{artist}: $track->{plays} plays";
+}
+# Parklife, by Blur: 5800 plays
+# Waterloo, by Abba: 8000 plays
+```
+
+**How it works**
+
+`from_jsonl(file => 'tracks.jsonl')` reads the file a line at a time,
+and decodes each line's JSON. Each value is a hash.
+
+`add_artist` gets a whole track, and gives back a new hash, with
+everything the track had and its artist added. It doesn't change the
+hash it was given: a new one, `{%$track, artist => ...}`, is the safe
+habit, as another stage may still be looking at the old.
+
+**What can go wrong**
+
+A line that isn't valid JSON stops the run, saying which. "Read JSON,
+or JSON Lines", in
+[Ekorn's own user guide](https://metacpan.org/pod/Ekorn::Pipeline::Manual::HowTo),
+has the details, and `from_json`, for a file that's one JSON document.
+
+**Where next**
+
+[Look up each row of a CSV file](#look-up-each-row-of-a-csv-file).
+
+### Look up each row of a CSV file
+
+**The problem**
+
+Your values are rows of a spreadsheet, saved as CSV, with a header row
+naming the columns.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
+Text::CSV, which Ekorn uses to read CSV:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(from_csv);
+
+# A CSV file to try it with. Use your own.
+open my $out, '>', 'plays.csv' or die "Can't write plays.csv: $!\n";
+print {$out} qq(Title,Plays\nParklife,5800\n"Knowing Me, Knowing You",4200\n);
+close $out or die "Can't write plays.csv: $!\n";
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against. Leave this part out, and use your own.
+my %artist = ('Parklife' => 'Blur', 'Knowing Me, Knowing You' => 'Abba');
+my $app    = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/artist' => sub ($c) { $c->render(json => {artist => $artist{ $c->param('title') }}) },
+);
+$ua->server->app($app);
+
+async sub artist_of ($row) {
+    my $tx = await $ua->get_p('/artist' => form => {title => $row->{title}});
+    return "$row->{title} ($row->{plays} plays): " . $tx->result->json->{artist};
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&artist_of));
+my $rows     = $pipeline->iterator(from_csv(file => 'plays.csv', header => 1, munge => 'lc'));
+
+say for $rows->all;
+# Parklife (5800 plays): Blur
+# Knowing Me, Knowing You (4200 plays): Abba
+```
+
+**How it works**
+
+`from_csv(file => 'plays.csv', header => 1)` reads the file a row at a
+time. With `header => 1`, each row is a hash, keyed by the names in the
+first row. `munge => 'lc'` makes those names lower case, so `Title`
+becomes `title`.
+
+A title with a comma in it, such as "Knowing Me, Knowing You", is in
+quotes in the file, as CSV needs. Text::CSV reads it as one field.
+
+**What can go wrong**
+
+Without Text::CSV, `from_csv` croaks as the run starts, saying it
+isn't there. Install it, as above.
+
+**Where next**
+
+[Fetch numbered pages until one comes back empty](#fetch-numbered-pages-until-one-comes-back-empty).
+
+### Fetch numbered pages until one comes back empty
+
+**The problem**
+
+An API gives its results a page at a time: page 1, page 2, and so on,
+until a page comes back empty. You don't know how many there are, but
+you'd like to fetch several at once.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(counter take_while);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, with four pages of results. Leave this part
+# out, and use your own.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/results' => sub ($c) {
+        my $page = $c->param('page');
+        $c->render(json => $page <= 4 ? ["result $page.1", "result $page.2"] : []);
+    },
+);
+$ua->server->app($app);
+
+# Fetch a page of results, as an array.
+async sub fetch_page ($page) {
+    my $tx = await $ua->get_p('/results' => form => {page => $page});
+    return $tx->result->json;
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&fetch_page),
+    take_while { @$_ > 0 },
+);
+
+for my $results ($pipeline->iterator(counter(1))->all) {
+    say "@$results";
+}
+# result 1.1 result 1.2
+# result 2.1 result 2.2
+# result 3.1 result 3.2
+# result 4.1 result 4.2
+```
+
+**How it works**
+
+`counter(1)` is a source that gives 1, 2, 3, and so on, for ever.
+
+`take_while { @$_ > 0 }` passes each page on while it has results in
+it, and stops the run at the first page that doesn't. Because
+`in_futures` gives the pages in order, the first empty page really is
+the end, even if a later page finished first.
+
+Stopping the run stops the counter too, so it never counts for ever.
+
+**What can go wrong**
+
+With three at once, the stage has asked for pages 5, 6 and perhaps 7
+before it learns that 5 is empty. Those extra requests are wasted.
+Keep the first argument small when each request costs something.
+
+Mojo::UserAgent can't call a request back once it's sent, so the extra
+ones finish later, and their answers are thrown away. With an IO::Async
+Future, the stage cancels them.
+
+**Where next**
+
+[Handle each result as soon as it comes](#handle-each-result-as-soon-as-it-comes).
+
+### Handle each result as soon as it comes
+
+**The problem**
+
+`->all` waits for every result before it gives you any. With a long
+list, you'd rather handle each result as soon as it's ready: show
+progress, or save it, as you go.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::IOLoop;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Tooling qw(from_array);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against, where page N takes N tenths of a second.
+# Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/page/:n' => sub ($c) {
+        my $tx = $c->render_later->tx;
+        Mojo::IOLoop->timer($c->param('n') / 10 => sub { $c->render(text => 'page ' . $c->param('n')) });
+    },
+);
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx = await $ua->get_p($url);
+    return $tx->result->text;
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures_any(10, \&fetch));
+my $next     = $pipeline->iterator(from_array('/page/3', '/page/1', '/page/2'));
+
+while (my($page) = $next->()) {
+    say "got $page";
+}
+# got page 1
+# got page 2
+# got page 3
+```
+
+**How it works**
+
+Calling the iterator, `$next->()`, gives the next result, or an empty
+list when there are no more. `while (my($page) = $next->())` loops
+until then, handling each result as it comes.
+
+`in_futures_any` passes each page on as soon as it's ready, so the
+quickest comes first, whatever order the URLs were in.
+
+`from_array` is the simplest source: the values it's given, in turn.
+
+**What can go wrong**
+
+Write `my($page) = $next->()`, with the brackets. Without them,
+`my $page = $next->()` takes the iterator's answer in scalar context,
+which isn't how you tell the end from a result.
+
+**Where next**
+
+[Write the whole thing as one chain, with `|`](#write-the-whole-thing-as-one-chain-with-).
+
+### Write the whole thing as one chain, with `|`
+
+**The problem**
+
+A source, a stage and somewhere for the results to go: you'd like to
+write them as one line, in the order the values flow.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Operators;
+use Ekorn::Pipeline::Tooling qw(from_file keep_all);
+
+# A file of URLs to try it with. Use your own.
+open my $out, '>', 'urls.txt' or die "Can't write urls.txt: $!\n";
+print {$out} "/page/1\n/page/2\n";
+close $out or die "Can't write urls.txt: $!\n";
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against. Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx = await $ua->get_p($url);
+    return $tx->result->text;
+}
+
+my $pages = from_file('urls.txt') | in_futures(10, \&fetch) | keep_all;
+
+say for @$pages;
+# page 1
+# page 2
+```
+
+**How it works**
+
+`use Ekorn::Pipeline::Operators` lets you join a source, stages and a
+sink with `|`, for the rest of the file. A chain that starts with a
+source and ends with a sink runs at once, and gives the sink's result.
+
+`keep_all` is a sink that keeps every result. A chain gives one value,
+so it gives them as an array reference: `@$pages` is the list.
+
+**What can go wrong**
+
+`|` means this only between Ekorn's parts. Between two numbers, it's
+still Perl's bitwise or, so keep a chain to sources, stages and sinks.
+"Mind Perl's own `|`", in
+[Ekorn's own user guide](https://metacpan.org/pod/Ekorn::Pipeline::Manual::HowTo),
+says more.
+
+**Where next**
+
+Chapter 4 puts Ekorn's other stages before and after `in_futures`.
