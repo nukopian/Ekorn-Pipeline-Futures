@@ -1,6 +1,6 @@
 # Ekorn::Pipeline::Futures user guide
 
-<!-- stopwords: Ekorn macOS bitwise -->
+<!-- stopwords: Ekorn macOS bitwise roadmap -->
 
 Ekorn::Pipeline::Futures gives you two stages, `in_futures` and
 `in_futures_as_ready`. Each one lets a pipeline wait on many slow things at
@@ -1761,11 +1761,11 @@ naming the columns.
 
 **You'll need**
 
-Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
-Text::CSV, which Ekorn uses to read CSV:
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait. Ekorn
+reads CSV with Text::CSV, which comes with it:
 
 ```sh
-cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
 ```
 
 **The program**
@@ -1822,8 +1822,10 @@ quotes in the file, as CSV needs. Text::CSV reads it as one field.
 
 **What can go wrong**
 
-Without Text::CSV, `from_csv` croaks as the run starts, saying it
-isn't there. Install it, as above.
+A row that won't parse, such as one with a quote left open, stops the
+run as `from_csv` reaches it, with a message naming the file and the
+record: "Can't parse CSV from plays.csv, record 3, field 1: EIQ -
+Quoted field not terminated".
 
 **Where next**
 
@@ -3151,11 +3153,10 @@ You want the results in a spreadsheet: a CSV file, with a header row.
 
 **You'll need**
 
-Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
-Text::CSV:
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
 
 ```sh
-cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
 ```
 
 **The program**
@@ -4961,11 +4962,10 @@ at a time, and get a spreadsheet of the broken ones, and a count.
 
 **You'll need**
 
-Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
-Text::CSV:
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
 
 ```sh
-cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
 ```
 
 **The program**
@@ -5858,7 +5858,9 @@ not from the stages. Each has a recipe:
   on after a stop. The first argument to `in_futures` is the most that
   can be wasted.
 - **`from_csv` needs Text::CSV,** which Ekorn::Pipeline only
-  recommends for now: install it yourself, as the CSV recipes say.
+  recommended until v0.5.1, so the CSV recipes installed it by name.
+  Ekorn now requires it (its roadmap 2026-0068), and this distribution
+  requires that Ekorn.
 - **A Mojolicious app's handler can't use these stages.** Use
   `Mojo::Promise->map`, as
   [In a Mojolicious app, use Mojo::Promise's `map` instead](#in-a-mojolicious-app-use-mojopromises-map-instead)

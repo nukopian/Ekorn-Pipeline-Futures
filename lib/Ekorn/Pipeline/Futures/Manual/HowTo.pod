@@ -1,6 +1,6 @@
 =encoding utf8
 
-=for stopwords Ekorn macOS bitwise
+=for stopwords Ekorn macOS bitwise roadmap
 
 =for comment Made from docs/HOWTO.md by scripts/manuals. Edit docs/HOWTO.md and run
 the script, rather than editing this.
@@ -1829,10 +1829,10 @@ naming the columns.
 
 B<You'll need>
 
-Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
-Text::CSV, which Ekorn uses to read CSV:
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait. Ekorn
+reads CSV with Text::CSV, which comes with it:
 
-    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
 
 B<The program>
 
@@ -1886,8 +1886,10 @@ quotes in the file, as CSV needs. Text::CSV reads it as one field.
 
 B<What can go wrong>
 
-Without Text::CSV, C<from_csv> croaks as the run starts, saying it
-isn't there. Install it, as above.
+A row that won't parse, such as one with a quote left open, stops the
+run as C<from_csv> reaches it, with a message naming the file and the
+record: "Can't parse CSV from plays.csv, record 3, field 1: EIQ -
+Quoted field not terminated".
 
 B<Where next>
 
@@ -3202,10 +3204,9 @@ You want the results in a spreadsheet: a CSV file, with a header row.
 
 B<You'll need>
 
-Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
-Text::CSV:
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
 
-    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
 
 B<The program>
 
@@ -5007,10 +5008,9 @@ at a time, and get a spreadsheet of the broken ones, and a count.
 
 B<You'll need>
 
-Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
-Text::CSV:
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
 
-    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
 
 B<The program>
 
@@ -6043,7 +6043,9 @@ can be wasted.
 =item *
 
 **C<from_csv> needs Text::CSV,** which Ekorn::Pipeline only
-recommends for now: install it yourself, as the CSV recipes say.
+recommended until v0.5.1, so the CSV recipes installed it by name.
+Ekorn now requires it (its roadmap 2026-0068), and this distribution
+requires that Ekorn.
 
 =item *
 

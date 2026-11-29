@@ -5,8 +5,10 @@ requires 'Scalar::Util';
 requires 'experimental';
 
 # kept_origin and gives, so each result says where it came from
-# (Ekorn-Pipeline's 2026-0060). A v0.6.0 may change what stages rely on.
-requires 'Ekorn::Pipeline', '>= v0.5.0, < v0.6.0';
+# (Ekorn-Pipeline's 2026-0060), and from v0.5.1 Text::CSV, which the
+# how-to's CSV recipes use (its 2026-0068). A v0.6.0 may change what
+# stages rely on.
+requires 'Ekorn::Pipeline', '>= v0.5.1, < v0.6.0';
 
 # What a block gives is awaited through the methods Future::AsyncAwait's
 # await uses; Future wraps a block's plain results, and its failures.
@@ -36,8 +38,6 @@ on develop => sub {
     requires 'Net::Async::HTTP::Server';
     requires 'Mojolicious';
     requires 'Future::Mojo';
-    # Ekorn::Pipeline's from_csv, which Ekorn only recommends.
-    requires 'Text::CSV';
     # A recipe's rows, read and written outside the loop
     # (Ekorn-Pipeline's 2026-0064, D10).
     requires 'DBIx::Squirrel';
