@@ -11,7 +11,7 @@ Stages for Ekorn::Pipeline that wait on Futures and promises, for
 concurrent I/O: `in_futures($n, $block)` calls a block for each value,
 in the stage, and keeps up to `$n` of what it returns in flight,
 passing the results on in the order the values came;
-`in_futures_any` passes them on as they're ready. A block gives
+`in_futures_as_ready` passes them on as they're ready. A block gives
 whatever Future::AsyncAwait's `await` takes: a Future, such as
 IO::Async's, or a Mojo::Promise. The run stays synchronous.
 

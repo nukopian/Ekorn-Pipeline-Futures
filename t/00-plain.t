@@ -13,7 +13,7 @@ use Ekorn::Pipeline;
 use Ekorn::Pipeline::Tooling qw(
     :core :flow :batch :taps :sources :context
     source);
-use Ekorn::Pipeline::Futures qw(in_futures in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures in_futures_as_ready);
 
 
 # A block giving a Future already done: no loop is needed to wait.
@@ -42,7 +42,7 @@ subtest 'its arguments' => sub {
     like dies { in_futures(2, 'code') }, qr( Expected\ a\ code\ reference )x,
         'a block that isn\'t code';
     like dies {
-        in_futures_any(-1, sub { 1 })
+        in_futures_as_ready(-1, sub { 1 })
     }, qr( Expected\ a\ number\ in\ flight )x, 'unordered too';
 };
 
@@ -60,8 +60,8 @@ subtest 'plain results, and Futures already done' => sub {
 
 subtest 'every way of reading a run agrees' => sub {
     for my $stage (
-        [in_futures     => \&in_futures],
-        [in_futures_any => \&in_futures_any],
+        [in_futures          => \&in_futures],
+        [in_futures_as_ready => \&in_futures_as_ready],
     ) {
         my($name, $make) = @$stage;
         my $got = every_way([$make->(3, \&done_times_ten), sub { $_ + 1 }], 1 .. 7);
@@ -204,7 +204,7 @@ subtest 'what nothing can make ready' => sub {
         qr( Can't\ wait\ for\ a\ result:\ it\ was\ still\ waiting\ after\ its\ wait )x,
         'a plain Future no one makes ready: its own message';
     like dies {
-        Ekorn::Pipeline->new(in_futures_any(2, sub { Future->new }))->(1 .. 3)
+        Ekorn::Pipeline->new(in_futures_as_ready(2, sub { Future->new }))->(1 .. 3)
     },
         qr( still\ waiting\ after\ its\ wait )x, 'unordered too';
 };

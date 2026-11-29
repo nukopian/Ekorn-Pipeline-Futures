@@ -37,7 +37,7 @@ does: whatever L<Future::AsyncAwait>'s C<await> takes. The stage names
 no loop.
 
 =item * B<In order, or as they're ready.> C<in_futures> passes results
-on in the order the values came; C<in_futures_any> as each is ready.
+on in the order the values came; C<in_futures_as_ready>, as each is.
 
 =item * B<Where each result came from.> The stages after it see each
 result's own original, as Ekorn::Pipeline v0.5.0 lets a stage that

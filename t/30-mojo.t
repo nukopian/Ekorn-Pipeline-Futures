@@ -24,7 +24,7 @@ use Time::HiRes qw(time);
 
 use Ekorn::Pipeline;
 use Ekorn::Pipeline::Tooling qw(:flow :taps :context);
-use Ekorn::Pipeline::Futures qw(in_futures in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures in_futures_as_ready);
 
 $SIG{ALRM} = sub { die "hung\n" };
 alarm 60;
@@ -95,7 +95,7 @@ subtest 'through Future::Mojo' => sub {
 
 subtest 'unordered' => sub {
     my $start = time;
-    my @got   = Ekorn::Pipeline->new(in_futures_any(
+    my @got   = Ekorn::Pipeline->new(in_futures_as_ready(
         10,
         sub ($url) {
             $ua->get_p($url)->then(sub ($tx) {
@@ -152,7 +152,7 @@ subtest 'cut short: a promise is left to settle' => sub {
         return $p;
     };
     my $start = time;
-    my @got   = Ekorn::Pipeline->new(in_futures_any(10, $block), take(1))
+    my @got   = Ekorn::Pipeline->new(in_futures_as_ready(10, $block), take(1))
         ->(urls(sub ($n) { $n == 1 ? 10 : 300 }, 1 .. 10));
     my $took = time - $start;
     is \@got, ['page 1'], 'the first page';

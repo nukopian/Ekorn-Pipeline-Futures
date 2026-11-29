@@ -24,7 +24,7 @@ use Time::HiRes qw(time);
 
 use Ekorn::Pipeline;
 use Ekorn::Pipeline::Tooling qw(:flow);
-use Ekorn::Pipeline::Futures qw(in_futures in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures in_futures_as_ready);
 
 my $loop     = IO::Async::Loop->new;
 my $answered = 0;
@@ -109,14 +109,15 @@ subtest "Net::Async::HTTP's default: one connection to a host" => sub {
 subtest 'unordered, and cut short' => sub {
     my $http = client(max_connections_per_host => 0);
     my @urls = map { "$base/page/$_?ms=" . ($_ == 1 ? 400 : 20) } 1 .. 10;
-    my @got  = Ekorn::Pipeline->new(in_futures_any(10, fetch($http)))->(@urls);
+    my @got
+        = Ekorn::Pipeline->new(in_futures_as_ready(10, fetch($http)))->(@urls);
     is $got[-1],    'page 1',                         'the slow page last';
     is [sort @got], [sort map { "page $_" } 1 .. 10], 'every page';
 
     $answered = 0;
     my @slow  = map { "$base/page/$_?ms=300" } 1 .. 10;
     my $start = time;
-    @got = Ekorn::Pipeline->new(in_futures_any(10, fetch($http)), take(1))
+    @got = Ekorn::Pipeline->new(in_futures_as_ready(10, fetch($http)), take(1))
         ->(@urls[1 .. 9], @slow);
     my $took = time - $start;
     is scalar @got, 1, 'one page';

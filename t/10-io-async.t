@@ -15,7 +15,7 @@ use Time::HiRes qw(time);
 
 use Ekorn::Pipeline;
 use Ekorn::Pipeline::Tooling qw(:core :flow :taps :sources :context source);
-use Ekorn::Pipeline::Futures qw(in_futures in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures in_futures_as_ready);
 
 my $loop = IO::Async::Loop->new;
 
@@ -63,7 +63,7 @@ subtest 'unordered: as they are ready' => sub {
         return $x;
     };
     my $start = time;
-    my @got   = Ekorn::Pipeline->new(in_futures_any(4, $block))->(1 .. 20);
+    my @got   = Ekorn::Pipeline->new(in_futures_as_ready(4, $block))->(1 .. 20);
     my $took  = time - $start;
     is [sort { $a <=> $b } @got], [1 .. 20], 'all the values';
     is $got[-1],                  1,         'the slow one last';
@@ -167,7 +167,7 @@ subtest 'each result says where it came from' => sub {
     )->(1 .. 9);
     is \@ordered, [map { "$_=r$_" } 1 .. 9], 'ordered';
     my @any = Ekorn::Pipeline->new(
-        in_futures_any(4, $block),
+        in_futures_as_ready(4, $block),
         sub { result_original . "=$_" },
     )->(1 .. 9);
     is [sort @any], [sort map { "$_=r$_" } 1 .. 9], 'unordered';

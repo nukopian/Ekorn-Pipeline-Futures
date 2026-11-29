@@ -3,7 +3,7 @@
 <!-- stopwords: Ekorn macOS bitwise -->
 
 Ekorn::Pipeline::Futures gives you two stages, `in_futures` and
-`in_futures_any`. Each one lets a pipeline wait on many slow things at
+`in_futures_as_ready`. Each one lets a pipeline wait on many slow things at
 once, such as web requests, instead of one after another.
 
 You write a small block that starts the work for one value. The stage
@@ -412,7 +412,7 @@ use v5.36;
 use Future::AsyncAwait;
 use IO::Async::Loop;
 use Ekorn::Pipeline;
-use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures_as_ready);
 
 my $loop = IO::Async::Loop->new;
 
@@ -424,7 +424,7 @@ async sub look_up ($name) {
 }
 
 my $pipeline = Ekorn::Pipeline->new(
-    in_futures_any(3, \&look_up),
+    in_futures_as_ready(3, \&look_up),
 );
 
 say for $pipeline->(qw(Abba Blur Cream));
@@ -435,18 +435,19 @@ say for $pipeline->(qw(Abba Blur Cream));
 
 **How it works**
 
-`in_futures_any` is the same as `in_futures` in every way but one: it
+`in_futures_as_ready` is the same as `in_futures` in every way but one: it
 passes each result on as soon as it's ready. Blur finishes first, so
 its result comes first.
 
-The `use` line names it, `qw(in_futures_any)`, as this program uses
+The `use` line names it, `qw(in_futures_as_ready)`, as this program uses
 no other.
 
 **What can go wrong**
 
-Every value still gets its result. `in_futures_any` doesn't stop at the
-first result, as Future's `needs_any` does. To keep only the first,
-put a stage after it that stops the run, which a later chapter shows.
+Every value still gets its result: the stage doesn't stop at the first
+one. To keep only the first, put a stage after it that stops the run,
+as [Take the answer from whichever server is quickest](#take-the-answer-from-whichever-server-is-quickest)
+shows.
 
 Once results can come in any order, you can't tell which value a
 result belongs to by its place. Put what you need in the result itself,
@@ -620,7 +621,7 @@ say for $pipeline->(qw(Abba Blur));
 
 Results still come in order. Blur's answer is ready at once, but with
 `in_futures` it waits for Abba's before it goes on. Use
-`in_futures_any` if it shouldn't.
+`in_futures_as_ready` if it shouldn't.
 
 **Where next**
 
@@ -1798,7 +1799,7 @@ use Mojo::IOLoop;
 use Mojo::UserAgent;
 use Mojolicious;
 use Ekorn::Pipeline;
-use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures_as_ready);
 use Ekorn::Pipeline::Tooling qw(from_array);
 
 my $ua = Mojo::UserAgent->new;
@@ -1821,7 +1822,7 @@ async sub fetch ($url) {
 }
 
 my $pipeline = Ekorn::Pipeline->new(
-    in_futures_any(10, \&fetch),
+    in_futures_as_ready(10, \&fetch),
 );
 my $next = $pipeline->iterator(from_array(
     '/page/3',
@@ -1843,7 +1844,7 @@ Calling the iterator, `$next->()`, gives the next result, or an empty
 list when there are no more. `while (my($page) = $next->())` loops
 until then, handling each result as it comes.
 
-`in_futures_any` passes each page on as soon as it's ready, so the
+`in_futures_as_ready` passes each page on as soon as it's ready, so the
 quickest comes first, whatever order the URLs were in.
 
 `from_array` is the simplest source: the values it's given, in turn.
@@ -2700,7 +2701,7 @@ use Mojo::IOLoop;
 use Mojo::UserAgent;
 use Mojolicious;
 use Ekorn::Pipeline;
-use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures_as_ready);
 use Ekorn::Pipeline::Tooling qw(keep_first);
 
 my $ua = Mojo::UserAgent->new;
@@ -2725,7 +2726,7 @@ async sub fetch ($url) {
 }
 
 my $pipeline = Ekorn::Pipeline->new(
-    in_futures_any(3, \&fetch),
+    in_futures_as_ready(3, \&fetch),
     keep_first,
 );
 
@@ -2739,7 +2740,7 @@ say scalar $pipeline->(
 
 **How it works**
 
-`in_futures_any` asks all three mirrors at once, and passes on each
+`in_futures_as_ready` asks all three mirrors at once, and passes on each
 answer as soon as it comes. `keep_first` keeps the first answer it's
 given, and stops the run. So the run ends as soon as the quickest
 mirror answers.
@@ -2749,8 +2750,7 @@ mirror answers.
 
 **What can go wrong**
 
-`in_futures_any` alone doesn't stop at the first answer. It gives every
-answer, as each comes, as Future's `needs_any` wouldn't. It's
+`in_futures_as_ready` alone gives every answer, as each comes. It's
 `keep_first` that stops the run.
 
 The other two requests have already been sent. Mojo::UserAgent can't
@@ -2834,7 +2834,7 @@ Calling the iterator, `->()`, runs it until the sink has its answer.
 **What can go wrong**
 
 A few pages after the one found have usually been asked for too, as
-the stage keeps up to three on the go. Use `in_futures_any` instead if
+the stage keeps up to three on the go. Use `in_futures_as_ready` instead if
 any match will do, not only the first in order: it stops as soon as
 any page matches.
 
@@ -3296,7 +3296,7 @@ whose caller can't change what you return.
 
 **The problem**
 
-With `in_futures_any`, the results come in the order they're ready.
+With `in_futures_as_ready`, the results come in the order they're ready.
 You'd like to be sure each still knows its own original.
 
 **You'll need**
@@ -3314,7 +3314,7 @@ use v5.36;
 use Future::AsyncAwait;
 use IO::Async::Loop;
 use Ekorn::Pipeline;
-use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures_as_ready);
 use Ekorn::Pipeline::Tooling qw(result_original);
 
 my $loop = IO::Async::Loop->new;
@@ -3328,7 +3328,7 @@ async sub look_up ($name) {
 }
 
 my $pipeline = Ekorn::Pipeline->new(
-    in_futures_any(3, \&look_up),
+    in_futures_as_ready(3, \&look_up),
     sub ($result) { result_original . " $result" },
 );
 
@@ -3377,7 +3377,7 @@ use v5.36;
 use Future::AsyncAwait;
 use IO::Async::Loop;
 use Ekorn::Pipeline;
-use Ekorn::Pipeline::Futures qw(in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures_as_ready);
 use Ekorn::Pipeline::Tooling qw(result_number result_original);
 
 my $loop = IO::Async::Loop->new;
@@ -3390,7 +3390,7 @@ async sub look_up ($name) {
 }
 
 my $pipeline = Ekorn::Pipeline->new(
-    in_futures_any(3, \&look_up),
+    in_futures_as_ready(3, \&look_up),
     sub ($found) { result_number . ". $found" },
 );
 
@@ -3404,7 +3404,7 @@ say for $pipeline->(qw(Abba Blur Cream));
 
 `result_number` counts the results the run has made, from 1. It
 numbers them in the order they come out of the stage, which with
-`in_futures_any` is the order they were ready.
+`in_futures_as_ready` is the order they were ready.
 
 **What can go wrong**
 
@@ -3529,7 +3529,7 @@ stages.
 
 One of your values is much slower than the others. You'd like to see
 what that costs with `in_futures`, which keeps the order, and what
-`in_futures_any` saves.
+`in_futures_as_ready` saves.
 
 **You'll need**
 
@@ -3547,7 +3547,7 @@ use Future::AsyncAwait;
 use IO::Async::Loop;
 use Time::HiRes qw(time);
 use Ekorn::Pipeline;
-use Ekorn::Pipeline::Futures qw(in_futures in_futures_any);
+use Ekorn::Pipeline::Futures qw(in_futures in_futures_as_ready);
 
 my $loop = IO::Async::Loop->new;
 
@@ -3559,7 +3559,7 @@ async sub look_up ($name) {
 
 my @names = ('slow', map {"quick $_"} 1 .. 20);
 
-for my $stage (\&in_futures, \&in_futures_any) {
+for my $stage (\&in_futures, \&in_futures_as_ready) {
     my $pipeline = Ekorn::Pipeline->new(
         $stage->(3, \&look_up),
     );
@@ -3574,7 +3574,7 @@ for my $stage (\&in_futures, \&in_futures_any) {
 **How it works**
 
 The program runs the same look-ups through each stage, three at a time.
-`\&in_futures` and `\&in_futures_any` are references to the stages
+`\&in_futures` and `\&in_futures_as_ready` are references to the stages
 themselves, so the loop can make a pipeline with each.
 
 With `in_futures`, the slow look-up is first in the order, so nothing
@@ -3582,7 +3582,7 @@ after it can go on until it's done. Two quick results are soon ready,
 but they're held for their turn, and with the slow one they fill all
 three places. The stage waits the whole second, then does the rest.
 
-With `in_futures_any`, the quick ones go on as they finish. The slow
+With `in_futures_as_ready`, the quick ones go on as they finish. The slow
 one keeps one place for the second it takes, and the quick ones use the
 other two. The run takes about as long as the slow look-up.
 
@@ -3590,6 +3590,6 @@ other two. The run takes about as long as the slow look-up.
 
 A bigger first argument hides the cost, by leaving more places while
 the slow one waits, but it's still there. If order matters, keep it. If
-it doesn't, `in_futures_any` is never slower, and
+it doesn't, `in_futures_as_ready` is never slower, and
 [Know it when the results come in any order](#know-it-when-the-results-come-in-any-order)
 shows you can still tell which result is which.

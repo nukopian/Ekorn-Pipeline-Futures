@@ -10,7 +10,7 @@ package Default {
 }
 
 package Named {
-    use Ekorn::Pipeline::Futures qw(in_futures_any);
+    use Ekorn::Pipeline::Futures qw(in_futures_as_ready);
 }
 
 package Neither {
@@ -19,7 +19,7 @@ package Neither {
 
 package main;
 
-for my $name (qw(in_futures in_futures_any)) {
+for my $name (qw(in_futures in_futures_as_ready)) {
     ok(Default->can($name),  "$name, by default");
     ok(!Neither->can($name), "$name, not with an empty list");
     is(
@@ -27,7 +27,7 @@ for my $name (qw(in_futures in_futures_any)) {
         "$name, the stage's own sub",
     );
 }
-ok(Named->can('in_futures_any'), 'a stage named on its own');
-ok(!Named->can('in_futures'),    'and not the other');
+ok(Named->can('in_futures_as_ready'), 'a stage named on its own');
+ok(!Named->can('in_futures'),         'and not the other');
 
 done_testing;

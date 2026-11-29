@@ -11,7 +11,7 @@ use experimental qw(try);
 # IO::Async, or Mojo::UserAgent.
 #
 # - in_futures($n, $block): results in the order the values came;
-# - in_futures_any($n, $block): results as they're ready.
+# - in_futures_as_ready($n, $block): results as they're ready.
 #
 # The stage knows no event loop, and no one class. It takes whatever
 # Future::AsyncAwait can await: a Future, such as IO::Async::Future, or
@@ -34,7 +34,7 @@ our $VERSION = 'v0.1.0';
 
 # Its whole purpose is its two stages, so both are exported by default,
 # as Stop and Gather are (Ekorn-Pipeline's 2026-0064, D12).
-our @EXPORT = qw(in_futures in_futures_any);    ## no critic (Modules::ProhibitAutomaticExportation)
+our @EXPORT = qw(in_futures in_futures_as_ready);    ## no critic (Modules::ProhibitAutomaticExportation)
 
 # Croak at the line that called Ekorn::Pipeline.
 our @CARP_NOT = @Ekorn::Pipeline::Errors::INTERNAL;
@@ -59,7 +59,7 @@ sub _awaitable ($thing) {
 
 # As in_futures, passing each value's results on as soon as they're
 # ready, so one slow value holds up none of the rest.
-sub in_futures_any ($n, $block, %options) {
+sub in_futures_as_ready ($n, $block, %options) {
     return in_futures($n, $block, %options, ordered => 0);
 }
 
@@ -277,11 +277,11 @@ C<$_>, and passes on what it gives, once it's ready, in the order the
 values came. At most C<$n> are pending, not yet passed on, at once:
 those in flight, and those that are ready but wait for an earlier one.
 So one slow value, ordered, leaves the rest idle once C<$n> are
-pending; L</in_futures_any> goes round it.
+pending; L</in_futures_as_ready> goes round it.
 
-=head2 in_futures_any
+=head2 in_futures_as_ready
 
-    in_futures_any($n, $block)
+    in_futures_as_ready($n, $block)
 
 The same, passing each value's results on as soon as they're ready, in
 the order they're ready.

@@ -35,7 +35,7 @@ IO::Async's, or a [Mojo::Promise](https://metacpan.org/pod/Mojo%3A%3APromise), a
 does: whatever [Future::AsyncAwait](https://metacpan.org/pod/Future%3A%3AAsyncAwait)'s `await` takes. The stage names
 no loop.
 - **In order, or as they're ready.** `in_futures` passes results
-on in the order the values came; `in_futures_any` as each is ready.
+on in the order the values came; `in_futures_as_ready`, as each is.
 - **Where each result came from.** The stages after it see each
 result's own original, as Ekorn::Pipeline v0.5.0 lets a stage that
 holds values back say.
