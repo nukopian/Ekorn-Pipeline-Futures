@@ -17,7 +17,8 @@ the caller keep many in flight, with nothing of the function changed:
     use Ekorn::Pipeline;
     use Ekorn::Pipeline::Futures qw(in_futures);
 
-    my $ua = Mojo::UserAgent->new;
+    my $ua   = Mojo::UserAgent->new;
+    my @urls = map {"https://example.com/page/$_"} 1 .. 100;
 
     # Twenty pages at a time, given in the order the URLs came.
     my @pages = Ekorn::Pipeline->new(
@@ -26,6 +27,27 @@ the caller keep many in flight, with nothing of the function changed:
             return {url => $url, status => $tx->result->code};
         }),
     )->(@urls);
+
+=head2 This, Workers, or neither?
+
+Ekorn::Pipeline has two distributions for doing many things at once.
+Which fits depends on what each value's work waits for:
+
+=over
+
+=item * B<Waiting on I/O a library can do asynchronously,> giving
+Futures or promises, as L<Mojo::UserAgent> and L<IO::Async> do: this
+one. One process waits on many requests at once.
+
+=item * B<Work that blocks,> as the DBI's does, or a module's with only
+a synchronous interface; or B<work for the CPU>:
+L<Ekorn::Pipeline::Workers>. Each value's work runs in a worker, a perl
+of its own, so it's a function in a module.
+
+=item * B<Neither,> as each value's work takes microseconds: an
+ordinary stage.
+
+=back
 
 =head2 What it does
 
@@ -47,8 +69,8 @@ holds values back say.
 cancels what's in flight, where it can be: a Future is cancelled, and a
 L<Mojo::Promise>, which can't be, is left to settle.
 
-=item * B<On Windows too.> Nothing forks; the tests run on Linux and on
-Windows, with Strawberry Perl.
+=item * B<On Windows too.> Nothing forks; the tests, and every recipe
+in the user guide, run on Linux, macOS and Windows.
 
 =back
 
@@ -57,18 +79,20 @@ Windows, with Strawberry Perl.
 It's for programs that run no loop of their own: scripts, batch jobs,
 scrapers and command-line tools. A pipeline's run is synchronous, so
 don't run these stages inside a callback of a loop that's already
-running, such as a Mojolicious app's request handler. For blocking
-libraries, such as the DBI, and work for the CPU, which would block a
-loop, see Ekorn-Pipeline-Workers.
+running, such as a Mojolicious app's request handler.
 
 =head2 Documentation
 
 L<Ekorn::Pipeline::Futures::Manual::HowTo>, the user guide, is the
 place to start: recipes, each a whole program, tested as it stands.
-L<Ekorn::Pipeline::Futures> has the rest: the rules for a block, what
-happens on a failure or a stop, and the diagnostics.
+L<Ekorn::Pipeline::Futures::Manual::Reference> says what the stages
+promise, at length, each promise linked to the recipes that show it.
+L<Ekorn::Pipeline::Futures> says the same briefly, and is the
+authority where they differ.
 
 =head2 Installing
+
+=for not-run
 
     cpanm Ekorn::Pipeline::Futures
 

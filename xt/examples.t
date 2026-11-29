@@ -8,8 +8,8 @@ use File::Spec     qw();
 use File::Temp     qw(tempdir);
 
 use lib 'xt/lib';
-use Examples qw(md_examples        expected matches);
-use Programs qw(sections_and_files run_in   write_file);
+use Examples qw(md_examples pod_examples expected matches);
+use Programs qw(sections_and_files run_in write_file);
 
 # Copied as it is from Ekorn-Pipeline-Workers' xt/examples.t, on
 # 2026-11-29; a change to it that suits that copy goes to it.
@@ -31,8 +31,13 @@ use Programs qw(sections_and_files run_in   write_file);
 # Each must exit 0, write nothing to STDERR, and print what its comments
 # say, as xt/lib/Examples.pm reads them. An example marked
 # <!-- not run --> is left out.
+#
+# The README's examples use what a reader has, such as files of photos
+# or pages on the web, so each is compiled, as it stands, rather than
+# run. One that isn't Perl is marked =for not-run.
 
 my $REFERENCE = 'docs/REFERENCE.md';
+my $README    = 'README.pod';
 skip_all "$REFERENCE isn't here" unless -e $REFERENCE;
 
 my(undef, $file_at) = sections_and_files($REFERENCE);
@@ -78,6 +83,15 @@ for my $example (@programs) {
         or diag "exit status: $status\n", "STDERR:\n$errors",
         "printed:\n", map({ "    $_\n" } @got), "its comments say:\n",
         map { "    $_\n" } @said;
+}
+
+for my $example (pod_examples($README)) {
+    my($line, $code) = @$example;
+    my $dir = tempdir(CLEANUP => 1);
+    write_file("$dir/example.pl", qq{#line $line "$README"\n$code});
+    my($status, undef, $errors) = run_in($dir, $^X, "-I$lib", '-c', 'example.pl');
+    is [$status, $errors =~ s( ^ \S+\ syntax\ OK \n )()xmr], [0, ''],
+        "$README line $line compiles";
 }
 
 done_testing;

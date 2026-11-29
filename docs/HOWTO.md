@@ -19,6 +19,27 @@ each one is a complete program: copy it into a file, run it, and it
 prints what the guide says it prints. Every recipe is tested that way,
 on Linux, macOS and Windows.
 
+## Is this the guide you need?
+
+Ekorn::Pipeline has two distributions for doing many things at once.
+Which one fits depends on what each value's work waits for:
+
+- **Waiting on the network,** with a library that can wait without
+  stopping the program, such as Mojo::UserAgent or IO::Async: use this
+  one. One process waits on many requests at once, and your block sits
+  beside the call.
+- **Waiting on something that stops the program while it waits,** such
+  as a database query through the DBI, or a module with only an
+  ordinary, blocking interface; or **keeping the CPU busy,** such as
+  compressing files or crunching numbers: use Ekorn::Pipeline::Workers,
+  and its own guide,
+  [Ekorn::Pipeline::Workers::Manual::HowTo](https://metacpan.org/pod/Ekorn::Pipeline::Workers::Manual::HowTo).
+  Each value's work runs in a worker of its own, so it must be a
+  function in a module, which the worker loads.
+- **Neither,** because each value's work takes microseconds: use an
+  ordinary stage. The stage costs a few microseconds a value, so it
+  pays only for work that waits longer.
+
 ## Where to start
 
 The guide is long, but you needn't read it all. Pick the path that
@@ -42,8 +63,8 @@ fits you:
 
 ## Contents
 
+- [Is this the guide you need?](#is-this-the-guide-you-need)
 - [Where to start](#where-to-start)
-
 - [Before you start: Futures, promises and loops](#before-you-start-futures-promises-and-loops)
 - [1. First steps](#1-first-steps)
 - [2. Web requests, with Mojo::UserAgent](#2-web-requests-with-mojouseragent)
