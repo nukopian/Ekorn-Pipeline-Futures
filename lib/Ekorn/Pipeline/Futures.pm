@@ -222,21 +222,18 @@ Ekorn::Pipeline::Futures - stages that wait on Futures and promises, for concurr
 =head1 SYNOPSIS
 
     use v5.36;
-    use Future::AsyncAwait;
-    use IO::Async::Loop;
-    use Net::Async::HTTP;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
     use Ekorn::Pipeline;
     use Ekorn::Pipeline::Futures qw(in_futures);
 
-    my $loop = IO::Async::Loop->new;
-    my $http = Net::Async::HTTP->new(max_connections_per_host => 0);
-    $loop->add($http);
+    my $ua = Mojo::UserAgent->new;
 
     # Twenty pages at a time, given in the order the URLs came.
     my @pages = Ekorn::Pipeline->new(
         in_futures(20, async sub ($url) {
-            my $response = await $http->GET($url);
-            return {url => $url, status => $response->code};
+            my $tx = await $ua->get_p($url);
+            return {url => $url, status => $tx->result->code};
         }),
     )->(@urls);
 
@@ -307,11 +304,15 @@ work, but runs the program's other callbacks in the middle of the
 pipeline.
 
 =item * B<A limit to each host is the client's.> C<$n> is the limit
-overall. L<Net::Async::HTTP> opens one connection to a host by
-default, and pipelines every request on it, so a server answering a
-connection's requests one at a time answers them one at a time, however
-many are in flight: give it C<< max_connections_per_host => 0 >>, as
-above. L<Mojo::UserAgent> needs nothing.
+overall. L<Mojo::UserAgent> opens a connection for each request it's
+waiting on, and needs nothing. L<Net::Async::HTTP> opens one connection
+to a host by default, and pipelines every request on it, so a server
+answering a connection's requests one at a time answers them one at a
+time, however many are in flight: give it
+C<< max_connections_per_host => 0 >>. Even so, its version 0.50 leaves a
+request waiting a round for a busy connection, as
+L<Ekorn::Pipeline::Futures::Manual::HowTo/"A note on Net::Async::HTTP">
+explains.
 
 =back
 
@@ -356,8 +357,9 @@ will make ready, or its loop was running and couldn't say so.
 
 =head1 SEE ALSO
 
-L<Ekorn::Pipeline>, L<Future>, L<Future::AsyncAwait>, L<IO::Async>,
-L<Net::Async::HTTP>, L<Mojo::UserAgent>, L<Mojo::Promise>
+L<Ekorn::Pipeline::Futures::Manual::HowTo>, L<Ekorn::Pipeline>, L<Future>,
+L<Future::AsyncAwait>, L<IO::Async>, L<Net::Async::HTTP>,
+L<Mojo::UserAgent>, L<Mojo::Promise>
 
 =head1 AUTHOR
 

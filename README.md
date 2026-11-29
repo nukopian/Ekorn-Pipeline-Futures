@@ -12,20 +12,18 @@ the caller keep many in flight, with nothing of the function changed:
 
 ```perl
 use v5.36;
-use Future::AsyncAwait;
-use IO::Async::Loop;
-use Net::Async::HTTP;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
 use Ekorn::Pipeline;
 use Ekorn::Pipeline::Futures qw(in_futures);
 
-my $loop = IO::Async::Loop->new;
-my $http = Net::Async::HTTP->new(max_connections_per_host => 0);
-$loop->add($http);
+my $ua = Mojo::UserAgent->new;
 
+# Twenty pages at a time, given in the order the URLs came.
 my @pages = Ekorn::Pipeline->new(
     in_futures(20, async sub ($url) {
-        my $response = await $http->GET($url);
-        return {url => $url, status => $response->code};
+        my $tx = await $ua->get_p($url);
+        return {url => $url, status => $tx->result->code};
     }),
 )->(@urls);
 ```
@@ -42,7 +40,8 @@ on in the order the values came; `in_futures_any` as each is ready.
 result's own original, as Ekorn::Pipeline v0.5.0 lets a stage that
 holds values back say.
 - **Failures and stops in their turn,** and a stop after it
-cancels what's in flight.
+cancels what's in flight, where it can be: a Future is cancelled, and a
+[Mojo::Promise](https://metacpan.org/pod/Mojo%3A%3APromise), which can't be, is left to settle.
 - **On Windows too.** Nothing forks; the tests run on Linux and on
 Windows, with Strawberry Perl.
 
@@ -57,6 +56,8 @@ loop, see Ekorn-Pipeline-Workers.
 
 ## Documentation
 
+[Ekorn::Pipeline::Futures::Manual::HowTo](https://metacpan.org/pod/Ekorn%3A%3APipeline%3A%3AFutures%3A%3AManual%3A%3AHowTo), the user guide, is the
+place to start: recipes, each a whole program, tested as it stands.
 [Ekorn::Pipeline::Futures](https://metacpan.org/pod/Ekorn%3A%3APipeline%3A%3AFutures) has the rest: the rules for a block, what
 happens on a failure or a stop, and the diagnostics.
 
