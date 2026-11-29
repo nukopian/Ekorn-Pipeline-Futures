@@ -376,7 +376,9 @@ again from inside itself. What happens depends on the loop:
 - **Mojolicious's loop,** Mojo::IOLoop, croaks, as the stage can ask a
   Mojo::Promise whether its loop is running: "Can't wait for a result:
   its event loop is already running, and a pipeline runs synchronously
-  inside it". A Future tied to it croaks too.
+  inside it". A Future tied to it, such as a Future::Mojo, which the
+  stage can't ask, croaks with the message for what's still waiting,
+  below.
 - **IO::Async's loop** runs again, so a run inside it may seem to work,
   but runs the program's other callbacks in the middle of the
   pipeline.

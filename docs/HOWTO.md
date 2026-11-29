@@ -307,7 +307,7 @@ my $pipeline = Ekorn::Pipeline->new(
 );
 my $started = time;
 my @found   = $pipeline->(qw(Abba Blur Cream));
-printf "%d found in %.0f s\n", scalar @found, time - $started;    # 3 found in 3 s
+printf "%d found in %d s\n", scalar @found, time - $started;    # 3 found in 3 s
 ```
 
 The fix is to wait only with `await`, on something the loop runs: a
@@ -361,7 +361,7 @@ for my $at_once (1, 4) {
     );
     my $started = time;
     my @found   = $pipeline->(@names);
-    printf "%d at once took %.0f s\n", $at_once, time - $started;
+    printf "%d at once took %d s\n", $at_once, time - $started;
 }
 # 1 at once took 4 s
 # 4 at once took 1 s
@@ -380,8 +380,8 @@ With 4, the stage starts all four, then waits. The four timers run at
 the same time, so the run takes about one second.
 
 `time` here is Time::HiRes's, which measures in fractions of a second.
-`%.0f` rounds to whole seconds, as the exact time varies a little from
-run to run.
+`%d` gives whole seconds, rounded down, as the exact time varies a
+little from run to run, and each wait here is a whole second.
 
 **What can go wrong**
 
@@ -949,7 +949,7 @@ say for $pipeline->(
 # page 2
 # page 3
 # page 4
-printf "%.0f s\n", time - $started;    # 1 s
+printf "%d s\n", time - $started;    # 1 s
 ```
 
 **How it works**
@@ -1531,8 +1531,8 @@ the request that's been waiting longest, and cancels the connection
 that was being opened for that request. When several new connections
 open at once and finish in a different order, that cancels a connection
 another request was counting on. It came in with version 0.37, of
-2014, so every version since has it. It has been reported to the
-module's author, with a fix.
+2014, so every version since has it. It hasn't yet been reported to
+the module's author.
 
 **What to do.** If you can, use Mojo::UserAgent, as this guide does.
 If you need Net::Async::HTTP, give it `max_connections_per_host => 0`
@@ -1968,14 +1968,14 @@ use Ekorn::Pipeline::Tooling qw(from_array);
 
 my $ua = Mojo::UserAgent->new;
 
-# A server to try it against, where page N takes N tenths of a second.
-# Leave this part out, and use your own URLs.
+# A server to try it against, where page N takes N times three tenths
+# of a second. Leave this part out, and use your own URLs.
 my $app = Mojolicious->new;
 $app->log->level('fatal');
 $app->routes->get(
     '/page/:n' => sub ($c) {
         my $tx = $c->render_later->tx;
-        Mojo::IOLoop->timer($c->param('n') / 10 => sub { $c->render(text => 'page ' . $c->param('n')) });
+        Mojo::IOLoop->timer($c->param('n') * 0.3 => sub { $c->render(text => 'page ' . $c->param('n')) });
     },
 );
 $ua->server->app($app);
@@ -3714,9 +3714,10 @@ use Ekorn::Pipeline::Futures qw(in_futures in_futures_as_ready);
 
 my $loop = IO::Async::Loop->new;
 
-# The first look-up takes a second; the twenty after it, a tenth each.
+# The first look-up takes two seconds; the twenty after it, two tenths
+# each.
 async sub look_up ($name) {
-    await $loop->delay_future(after => $name eq 'slow' ? 1 : 0.1);
+    await $loop->delay_future(after => $name eq 'slow' ? 2 : 0.2);
     return $name;
 }
 
@@ -3728,10 +3729,10 @@ for my $stage (\&in_futures, \&in_futures_as_ready) {
     );
     my $started = time;
     my @found   = $pipeline->(@names);
-    printf "%.0f s, %s first\n", time - $started, $found[0];
+    printf "%d s, %s first\n", time - $started, $found[0];
 }
-# 2 s, slow first
-# 1 s, quick 1 first
+# 3 s, slow first
+# 2 s, quick 1 first
 ```
 
 **How it works**
@@ -3743,11 +3744,14 @@ themselves, so the loop can make a pipeline with each.
 With `in_futures`, the slow look-up is first in the order, so nothing
 after it can go on until it's done. Two quick results are soon ready,
 but they're held for their turn, and with the slow one they fill all
-three places. The stage waits the whole second, then does the rest.
+three places. The stage waits the whole two seconds, then does the
+rest.
 
 With `in_futures_as_ready`, the quick ones go on as they finish. The slow
-one keeps one place for the second it takes, and the quick ones use the
-other two. The run takes about as long as the slow look-up.
+one keeps one place for the two seconds it takes, and the quick ones
+use the other two. The run takes about as long as the slow look-up.
+
+The times are in whole seconds, rounded down, as `%d` gives them.
 
 **What can go wrong**
 
@@ -4914,9 +4918,9 @@ use Ekorn::Pipeline::Futures qw(in_futures);
 
 my $loop = IO::Async::Loop->new;
 
-# Look-up 2 takes three tenths of a second; the others, one.
+# Look-up 2 takes half a second; the others, a tenth.
 async sub look_up ($n) {
-    await $loop->delay_future(after => $n == 2 ? 0.3 : 0.1);
+    await $loop->delay_future(after => $n == 2 ? 0.5 : 0.1);
     return "found $n";
 }
 
@@ -5628,11 +5632,11 @@ my $in_a_row = Ekorn::Pipeline->new(
 
 my $started = time;
 $nested->(qw(Abba Blur Cream));
-printf "inside the block: %.0f s\n", time - $started;    # inside the block: 3 s
+printf "inside the block: %d s\n", time - $started;    # inside the block: 3 s
 
 $started = time;
 $in_a_row->(qw(Abba Blur Cream));
-printf "in a row: %.0f s\n", time - $started;    # in a row: 1 s
+printf "in a row: %d s\n", time - $started;    # in a row: 1 s
 ```
 
 **How it works**
@@ -5862,7 +5866,7 @@ released:
 - **This guide uses Mojo::UserAgent, not Net::Async::HTTP.** Version
   0.50 of Net::Async::HTTP leaves a request waiting a round for a busy
   connection, as [A note on Net::Async::HTTP](#a-note-on-netasynchttp)
-  explains; it's been reported to its author.
+  explains; it hasn't yet been reported to its author.
 
 Others are traps that remain, as they come from Perl or the libraries,
 not from the stages. Each has a recipe:

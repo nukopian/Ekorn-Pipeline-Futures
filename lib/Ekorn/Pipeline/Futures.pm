@@ -24,7 +24,6 @@ use Carp                     qw(croak);
 use Exporter                 qw(import);
 use Future                   ();
 use Scalar::Util             qw(blessed);
-use Ekorn::Pipeline          ();
 use Ekorn::Pipeline::Context qw(kept_origin);
 use Ekorn::Pipeline::Errors  ();
 use Ekorn::Pipeline::Gather  qw(gather);
