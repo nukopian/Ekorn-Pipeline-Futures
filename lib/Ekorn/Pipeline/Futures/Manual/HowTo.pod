@@ -48,6 +48,10 @@ L<3. Values from Ekorn's sources|/"3. Values from Ekorn's sources">
 
 L<4. Ekorn's stages, before and after|/"4. Ekorn's stages, before and after">
 
+=item *
+
+L<5. Where the results go: Ekorn's sinks|/"5. Where the results go: Ekorn's sinks">
+
 =back
 
 =head1 1. First steps
@@ -2473,6 +2477,579 @@ If Text::Redact::Secrets is installed, C<dump_to> hides anything that
 looks like a secret, such as a password or a token, in what it writes.
 That's on purpose. Ekorn's own user guide says how to turn it off
 while you're debugging.
+
+B<Where next>
+
+L<Chapter 5|/"5. Where the results go: Ekorn's sinks"> sends the results
+somewhere: a count, a file, or the first that matters.
+
+=head1 5. Where the results go: Ekorn's sinks
+
+A I<sink> is the last part of a pipeline. It takes every result, and
+when they run out, gives one answer: a count, the first result, or the
+number of lines it wrote to a file. Call the pipeline for one value, in
+scalar context, and you get the sink's answer.
+
+Some sinks also stop the run early, once they have what they need.
+After C<in_futures>, that means no more requests are started.
+
+=over 4
+
+=item *
+
+L<Count the results, or keep the last|/"Count the results, or keep the last">
+
+=item *
+
+L<Take the answer from whichever server is quickest|/"Take the answer from whichever server is quickest">
+
+=item *
+
+L<Stop fetching once you've found what you need|/"Stop fetching once you've found what you need">
+
+=item *
+
+L<Write each result to a file|/"Write each result to a file">
+
+=item *
+
+L<Save the results as JSON Lines|/"Save the results as JSON Lines">
+
+=item *
+
+L<Save the results as CSV|/"Save the results as CSV">
+
+=item *
+
+L<Keep the old file unless every request worked|/"Keep the old file unless every request worked">
+
+=back
+
+=head2 Count the results, or keep the last
+
+B<The problem>
+
+You don't need the results themselves, only how many there were, or
+only the last.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(count_items keep_last take_if);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against, where only /page/N works. Leave this part
+    # out, and use your own URLs.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->is_success ? $tx->result->text : ();
+    }
+
+    my @urls = ('/page/1', '/gone', '/page/2', '/page/3');
+
+    my $count = Ekorn::Pipeline->new(in_futures(10, \&fetch), count_items)->(@urls);
+    say "$count pages fetched";    # 3 pages fetched
+
+    my $last = Ekorn::Pipeline->new(in_futures(10, \&fetch), keep_last)->(@urls);
+    say "the last: $last";    # the last: page 3
+
+B<How it works>
+
+C<count_items> counts the results it's given, and gives the count.
+C<keep_last> keeps only the latest result, and gives the last one.
+
+C<fetch> gives no result at all for a page that didn't work, by
+returning an empty list, so C</gone> isn't counted.
+
+C<my $count = ...> asks for one value, so the pipeline gives the sink's
+answer.
+
+B<What can go wrong>
+
+With no results at all, C<count_items> gives 0, and C<keep_last> gives
+C<undef>. Check for C<undef> before you use what C<keep_last> gives.
+
+B<Where next>
+
+L<Take the answer from whichever server is quickest|/"Take the answer from whichever server is quickest">.
+
+=head2 Take the answer from whichever server is quickest
+
+B<The problem>
+
+The same file is on several mirrors, and you don't know which is
+quickest today. You'd like to ask them all at once, and take the first
+answer.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::IOLoop;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures_any);
+    use Ekorn::Pipeline::Tooling qw(keep_first);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # Three mirrors to try it against, at different speeds. Leave this part
+    # out, and use your own URLs.
+    my %seconds = (north => 0.3, south => 0.1, west => 0.2);
+    my $app     = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get(
+        '/:mirror/file' => sub ($c) {
+            my $tx     = $c->render_later->tx;
+            my $mirror = $c->param('mirror');
+            Mojo::IOLoop->timer($seconds{$mirror} => sub { $c->render(text => "the file, from $mirror") });
+        },
+    );
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return $tx->result->text;
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(in_futures_any(3, \&fetch), keep_first);
+
+    say scalar $pipeline->('/north/file', '/south/file', '/west/file');    # the file, from south
+
+B<How it works>
+
+C<in_futures_any> asks all three mirrors at once, and passes on each
+answer as soon as it comes. C<keep_first> keeps the first answer it's
+given, and stops the run. So the run ends as soon as the quickest
+mirror answers.
+
+C<say scalar ...> asks for one value, so the pipeline gives what
+C<keep_first> kept.
+
+B<What can go wrong>
+
+C<in_futures_any> alone doesn't stop at the first answer. It gives every
+answer, as each comes, as Future's C<needs_any> wouldn't. It's
+C<keep_first> that stops the run.
+
+The other two requests have already been sent. Mojo::UserAgent can't
+call them back, so they finish later, and their answers are thrown
+away. With IO::Async Futures, the stage would cancel them.
+
+B<Where next>
+
+L<Stop fetching once you've found what you need|/"Stop fetching once you've found what you need">.
+
+=head2 Stop fetching once you've found what you need
+
+B<The problem>
+
+You're looking through pages for the first that mentions something.
+Once you've found it, there's no point fetching the rest.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(counter keep_first take_if);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against, with a hundred pages, and the one we're
+    # looking for on page 7. Leave this part out, and use your own.
+    my $asked = 0;
+    my $app   = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get(
+        '/page/:n' => sub ($c) {
+            $asked++;
+            my $n = $c->param('n');
+            $c->render(text => $n == 7 ? "page $n: Parklife" : "page $n");
+        },
+    );
+    $ua->server->app($app);
+
+    async sub fetch ($n) {
+        my $tx = await $ua->get_p("/page/$n");
+        return $tx->result->text;
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(
+        in_futures(3, \&fetch),
+        take_if { m( Parklife )x },
+        keep_first,
+    );
+
+    my $found = $pipeline->iterator(counter(1))->();
+    say $found;    # page 7: Parklife
+    say $asked < 100 ? 'stopped early' : 'fetched them all';    # stopped early
+
+B<How it works>
+
+C<counter(1)> gives page numbers, 1, 2, 3, and on. C<take_if> drops each
+page that doesn't mention Parklife, and C<keep_first> keeps the first
+that does, then stops the run. Stopping the run stops the counter, so
+no more pages are asked for.
+
+Because C<in_futures> gives the pages in order, the page found is the
+first in order that matches, even if a later one answered first.
+
+Calling the iterator, C<< ->() >>, runs it until the sink has its answer.
+
+B<What can go wrong>
+
+A few pages after the one found have usually been asked for too, as
+the stage keeps up to three on the go. Use C<in_futures_any> instead if
+any match will do, not only the first in order: it stops as soon as
+any page matches.
+
+B<Where next>
+
+L<Write each result to a file|/"Write each result to a file">.
+
+=head2 Write each result to a file
+
+B<The problem>
+
+You want the results saved to a file, one to a line, as they come,
+rather than kept in memory.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(to_file);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against. Leave this part out, and use your own URLs.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+    $ua->server->app($app);
+
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        return "$url: " . $tx->result->text;
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch), to_file('pages.txt'));
+
+    my $written = $pipeline->('/page/1', '/page/2', '/page/3');
+    say "$written written";    # 3 written
+
+    open my $in, '<', 'pages.txt' or die "Can't read pages.txt: $!\n";
+    print <$in>;
+    # /page/1: page 1
+    # /page/2: page 2
+    # /page/3: page 3
+
+B<How it works>
+
+C<to_file('pages.txt')> opens the file as the run starts, emptying it,
+writes each result on a line of its own, and closes the file as the run
+ends. It gives the number of lines it wrote.
+
+Each result is written as soon as it reaches the sink, so a long run
+never holds them all in memory.
+
+B<What can go wrong>
+
+C<to_file> empties the file as the run starts. A run that fails part of
+the way leaves the file with only what it wrote before the failure.
+L<Keep the old file unless every request worked|/"Keep the old file unless every request worked">
+shows a sink that doesn't.
+
+B<Where next>
+
+L<Save the results as JSON Lines|/"Save the results as JSON Lines">.
+
+=head2 Save the results as JSON Lines
+
+B<The problem>
+
+Your results are records, and you'd like to save them so that another
+program can read them back: one JSON object to a line.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(to_jsonl);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # An API to try it against. Leave this part out, and use your own.
+    my %artist = (Parklife => 'Blur', Waterloo => 'Abba');
+    my $app    = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get(
+        '/track' => sub ($c) {
+            my $title = $c->param('title');
+            $c->render(json => {title => $title, artist => $artist{$title}});
+        },
+    );
+    $ua->server->app($app);
+
+    async sub look_up ($title) {
+        my $tx = await $ua->get_p('/track' => form => {title => $title});
+        return $tx->result->json;
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(
+        in_futures(10, \&look_up),
+        to_jsonl(file => 'tracks.jsonl', json => {canonical => 1}),
+    );
+
+    my $written = $pipeline->('Parklife', 'Waterloo');
+    say "$written written";    # 2 written
+
+    open my $in, '<', 'tracks.jsonl' or die "Can't read tracks.jsonl: $!\n";
+    print <$in>;
+    # {"artist":"Blur","title":"Parklife"}
+    # {"artist":"Abba","title":"Waterloo"}
+
+B<How it works>
+
+C<to_jsonl> writes each result as JSON, on a line of its own, and gives
+how many it wrote. C<< json => {canonical => 1} >> asks the encoder to write
+each object's keys in order, so the same data always gives the same
+line.
+
+L<Look up each record in a JSON Lines file|/"Look up each record in a JSON Lines file">
+reads such a file back, with C<from_jsonl>.
+
+B<What can go wrong>
+
+JSON has no way to write some Perl values, such as a code reference or
+an object, and the encoder croaks if a result holds one. Give the sink
+plain hashes, arrays, strings and numbers.
+
+B<Where next>
+
+L<Save the results as CSV|/"Save the results as CSV">.
+
+=head2 Save the results as CSV
+
+B<The problem>
+
+You want the results in a spreadsheet: a CSV file, with a header row.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
+Text::CSV:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+
+B<The program>
+
+    use v5.36;
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(to_csv);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # An API to try it against. Leave this part out, and use your own.
+    my %year = ('Parklife' => 1994, 'Knowing Me, Knowing You' => 1977);
+    my $app  = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get(
+        '/track' => sub ($c) {
+            my $title = $c->param('title');
+            $c->render(json => {title => $title, year => $year{$title}});
+        },
+    );
+    $ua->server->app($app);
+
+    async sub look_up ($title) {
+        my $tx = await $ua->get_p('/track' => form => {title => $title});
+        return $tx->result->json;
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(
+        in_futures(10, \&look_up),
+        to_csv(file => 'tracks.csv', header => [qw(title year)]),
+    );
+
+    my $written = $pipeline->('Parklife', 'Knowing Me, Knowing You');
+    say "$written written";    # 2 written
+
+    open my $in, '<', 'tracks.csv' or die "Can't read tracks.csv: $!\n";
+    print <$in>;
+    # title,year
+    # Parklife,1994
+    # "Knowing Me, Knowing You",1977
+
+B<How it works>
+
+C<< to_csv(file => 'tracks.csv', header => [qw(title year)]) >> writes the
+names in C<header> as the first row, then each result as a row, taking
+each hash's fields in that order.
+
+A field with a comma in it, such as "Knowing Me, Knowing You", is put
+in quotes, so that a spreadsheet reads it as one field.
+
+B<What can go wrong>
+
+A hash with a key that isn't in C<header> loses that field: only the
+names in C<header> are written. List every column you want.
+
+B<Where next>
+
+L<Keep the old file unless every request worked|/"Keep the old file unless every request worked">.
+
+=head2 Keep the old file unless every request worked
+
+B<The problem>
+
+Each run replaces a file of results. If a run fails half way, you'd
+rather keep the last good file than be left with half a new one.
+
+B<You'll need>
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+    cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+
+B<The program>
+
+    use v5.36;
+    use File::Temp qw(tempfile);
+    use Mojo::Base -strict, -async_await;
+    use Mojo::UserAgent;
+    use Mojolicious;
+    use Ekorn::Pipeline;
+    use Ekorn::Pipeline::Futures qw(in_futures);
+    use Ekorn::Pipeline::Tooling qw(count_items from_file sink_one);
+
+    my $ua = Mojo::UserAgent->new;
+
+    # A server to try it against, where only /page/N works. Leave this part
+    # out, and use your own URLs.
+    my $app = Mojolicious->new;
+    $app->log->level('fatal');
+    $app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+    $ua->server->app($app);
+
+    # Fetch a page, dying if it didn't work.
+    async sub fetch ($url) {
+        my $tx = await $ua->get_p($url);
+        die "$url: " . $tx->result->code . "\n" unless $tx->result->is_success;
+        return $tx->result->text;
+    }
+
+    # A sink that writes to a new file, and puts it in place of the old one
+    # only if the run went through.
+    sub save_to ($path) {
+        return sink_one {
+            my($fh, $new) = tempfile(DIR => '.');
+            my $lines = 0;
+            return {
+                step  => sub ($line) { say {$fh} $line; $lines++ },
+                flush => sub ()      { $lines },
+                end   => sub ($how) {
+                    close $fh;
+                    $how eq 'done' ? rename $new, $path : unlink $new;
+                },
+            };
+        };
+    }
+
+    my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch), save_to('pages.txt'));
+
+    say scalar $pipeline->('/page/1', '/page/2', '/page/3');    # 3
+
+    eval { $pipeline->('/page/4', '/gone') };
+    print $@ =~ s( \A .*? \n \s* )()xsr;    # /gone: 404
+
+    my $kept = Ekorn::Pipeline->new(count_items)->iterator(from_file('pages.txt'))->();
+    say "pages.txt still has $kept lines";    # pages.txt still has 3 lines
+
+B<How it works>
+
+C<sink_one { ... }> makes a sink of your own. Its block is run as each
+run starts, and gives a hash: C<step> for each result, C<flush> for the
+sink's answer when the results run out, and C<end> once the run is over,
+told how it ended.
+
+C<save_to> writes to a new temporary file beside the old one. In C<end>,
+it renames the new file over the old only if the run is C<done>, ending
+as it should. Otherwise it deletes the new file, and the old one stays
+as it was.
+
+The second run dies at C</gone>, so C<pages.txt> keeps the three lines of
+the first.
+
+C<$@ =~ s( \A .*? \n \s* )()xsr> takes off the first line of the error,
+which names your program's line, to leave the reason.
+
+B<What can go wrong>
+
+The temporary file must be on the same disk as the file it replaces,
+or C<rename> can't move it. C<< tempfile(DIR => '.') >> puts it in the
+current folder: give the same folder as the file's.
+
+The same shape commits a database transaction only when the run is
+C<done>, and rolls it back otherwise.
 
 =head1 SEE ALSO
 
