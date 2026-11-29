@@ -22,13 +22,15 @@ on Linux, macOS and Windows.
 ## Contents
 
 - [1. First steps](#1-first-steps)
+- [2. Web requests, with Mojo::UserAgent](#2-web-requests-with-mojouseragent)
 
 ## 1. First steps
 
 These recipes show what the stages do, using timers in place of real
 work, so that every one runs anywhere, with no network. A timer that
 waits for a second behaves like a request that takes a second.
-Chapter 2 swaps them for real web requests.
+[Chapter 2](#2-web-requests-with-mojouseragent) swaps them for real
+web requests.
 
 - [Run three slow look-ups at once](#run-three-slow-look-ups-at-once)
 - [See the time it saves](#see-the-time-it-saves)
@@ -293,8 +295,9 @@ print $@;    # Expected a number in flight of 1 or more at ...
 ```
 
 The limit is on the stage as a whole. It isn't a limit on how fast
-requests are sent, and it isn't a limit for each web server. For those,
-see your HTTP client's own settings, which chapter 2 covers.
+requests are sent, and it isn't a limit for each web server. [Fetch
+many pages at once](#fetch-many-pages-at-once) says what it means for
+web requests.
 
 **Where next**
 
@@ -674,4 +677,667 @@ where Mojo's loop is already running. That has a chapter of its own.
 
 **Where next**
 
-Chapter 2 makes real web requests, with both IO::Async and Mojolicious.
+[Chapter 2](#2-web-requests-with-mojouseragent) makes real web
+requests.
+
+## 2. Web requests, with Mojo::UserAgent
+
+These recipes fetch web pages and call web APIs, many at a time, with
+Mojo::UserAgent, the HTTP client that comes with Mojolicious.
+
+So that each one runs anywhere, with no network, each program starts
+a small web server of its own, inside the program, and fetches from
+that. It's marked as the part to leave out. With your own URLs, give
+them in full, such as `https://example.com/page/1`, and leave the
+server out.
+
+Why Mojo::UserAgent, rather than Net::Async::HTTP, the client that
+goes with IO::Async? [A note on Net::Async::HTTP](#a-note-on-netasynchttp)
+at the end of the chapter explains.
+
+- [Fetch many pages at once](#fetch-many-pages-at-once)
+- [Write the block with Mojo's `async` and `await`](#write-the-block-with-mojos-async-and-await)
+- [Check each response's status](#check-each-responses-status)
+- [Read JSON from an API](#read-json-from-an-api)
+- [Send JSON to an API](#send-json-to-an-api)
+- [Give up on a slow request](#give-up-on-a-slow-request)
+- [A note on Net::Async::HTTP](#a-note-on-netasynchttp)
+
+### Fetch many pages at once
+
+**The problem**
+
+You have a list of web pages to fetch, and each one is slow to answer.
+You'd like to fetch several at a time.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures and Mojolicious, which includes
+Mojo::UserAgent. For `https://` URLs, IO::Socket::SSL too:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious IO::Socket::SSL
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::IOLoop;
+use Mojo::UserAgent;
+use Mojolicious;
+use Time::HiRes qw(time);
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against, inside this program, where each page
+# takes a second. Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/page/:n' => sub ($c) {
+        my $tx = $c->render_later->tx;
+        Mojo::IOLoop->timer(1 => sub { $c->render(text => 'page ' . $c->param('n')) });
+    },
+);
+$ua->server->app($app);
+
+# Fetch a page, and give its text.
+sub fetch ($url) {
+    return $ua->get_p($url)->then(sub ($tx) { $tx->result->text });
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+my $started  = time;
+
+say for $pipeline->('/page/1', '/page/2', '/page/3', '/page/4');
+# page 1
+# page 2
+# page 3
+# page 4
+printf "%.0f s\n", time - $started;    # 1 s
+```
+
+**How it works**
+
+`$ua->get_p($url)` starts a GET request, and gives at once a
+Mojo::Promise of the finished request. `->then(...)` makes a second
+promise from the first: of the page's text, once the request is done.
+`fetch` returns that one. It isn't an `async sub`: a promise is
+something the stage can wait on, wherever it came from.
+
+`in_futures(10, \&fetch)` fetches up to ten pages at once. Here there
+are four, so all four are fetched together, and the run takes about one
+second, not four.
+
+The server part makes a Mojolicious app, and gives it to the user
+agent with `$ua->server->app($app)`. The user agent then sends URLs
+without a host, such as `/page/1`, to that app. `$app->log->level('fatal')`
+stops the app logging each request. `my $tx = $c->render_later->tx`
+tells Mojolicious the page will come later, and keeps hold of the
+request until it does, as Mojolicious asks.
+
+Mojo::UserAgent opens a connection for each request that's waiting, so
+the first argument to `in_futures` is also the most connections you'll
+have open at once. Nothing here limits how fast they're sent.
+
+**What can go wrong**
+
+A `https://` URL needs IO::Socket::SSL, version 2.009 or later. Without
+it, the request fails, and so does the run, with "IO::Socket::SSL
+2.009+ required for TLS support". Install it, as above.
+
+`$tx->result` dies if there's no response at all, such as when nothing
+answers at the address. One request's error stops the whole run, in its
+turn. [Check each response's status](#check-each-responses-status)
+shows how to keep going instead.
+
+**Where next**
+
+[Write the block with Mojo's `async` and `await`](#write-the-block-with-mojos-async-and-await)
+does the same in a way that reads more like ordinary code.
+
+### Write the block with Mojo's `async` and `await`
+
+**The problem**
+
+Chains of `->then(...)` get hard to read once a block does more than
+one thing. You'd rather write it as ordinary code, one step after
+another.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait, which
+Mojo's `async` and `await` are built on:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::IOLoop;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against. Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/page/:n' => sub ($c) {
+        my $tx = $c->render_later->tx;
+        Mojo::IOLoop->timer(0.1 => sub { $c->render(text => 'page ' . $c->param('n')) });
+    },
+);
+$ua->server->app($app);
+
+# Fetch a page, and give its text, and how long it is.
+async sub fetch ($url) {
+    my $tx   = await $ua->get_p($url);
+    my $text = $tx->result->text;
+    return "$text, " . length($text) . ' characters';
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+
+say for $pipeline->('/page/1', '/page/22');
+# page 1, 6 characters
+# page 22, 7 characters
+```
+
+**How it works**
+
+`use Mojo::Base -strict, -async_await` gives you `async` and `await`,
+as chapter 1's [Use Mojolicious instead of IO::Async](#use-mojolicious-instead-of-ioasync)
+showed.
+
+Inside `fetch`, `await $ua->get_p($url)` waits for the request, and
+gives the finished transaction, `$tx`. The lines after it run once the
+page has come. Meanwhile, the stage gets on with the other pages.
+
+**What can go wrong**
+
+The same as before: read anything that changes as the run goes on,
+such as `$_`, before the first `await`, as
+[Name the value, rather than reading `$_` after waiting](#name-the-value-rather-than-reading-_-after-waiting)
+explains. Naming the URL in the signature, `async sub fetch ($url)`,
+does that for you.
+
+**Where next**
+
+[Check each response's status](#check-each-responses-status).
+
+### Check each response's status
+
+**The problem**
+
+Some of your URLs may not work: a page that's gone, or a server having
+a bad day. You'd like to know which, and keep going with the rest.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::IOLoop;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# A server to try it against, with one page that's broken. Leave this
+# part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/page/:n' => sub ($c) { $c->render(text => 'page ' . $c->param('n')) });
+$app->routes->get('/broken' => sub ($c) { $c->render(text => 'oops', status => 500) });
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx  = await $ua->get_p($url);
+    my $res = $tx->result;
+    return "$url: " . $res->text if $res->is_success;
+    return "$url failed: " . $res->code . ' ' . $res->message;
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+
+say for $pipeline->('/page/1', '/missing', '/broken', '/page/2');
+# /page/1: page 1
+# /missing failed: 404 Not Found
+# /broken failed: 500 Internal Server Error
+# /page/2: page 2
+```
+
+**How it works**
+
+A response that comes back isn't an error, whatever its status, so
+`$tx->result` gives it to you. `is_success` says whether its status is
+in the 200s. `code` is the number, and `message` the words that go with
+it.
+
+`fetch` gives a line for every URL, worked or not, so the run carries
+on to the end. Each result says which URL it's for, so you can tell
+them apart, whatever order they come in.
+
+The server has no page called `/missing`, so it answers 404, as a
+real one would.
+
+**What can go wrong**
+
+A request that gets no response at all, because nothing answers at the
+address or the connection drops, is different. `$tx->result` dies, the
+block's promise is rejected, and the whole run stops, in its turn. To
+keep going then too, catch the error in the block. The program below
+asks for a page from a port where nothing is listening:
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use experimental qw(try);
+use Mojo::IOLoop::Server;
+use Mojo::UserAgent;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# A port on this computer with nothing listening on it.
+my $port = Mojo::IOLoop::Server->generate_port;
+
+async sub fetch ($url) {
+    try {
+        my $tx = await $ua->get_p($url);
+        return "$url: " . $tx->result->text;
+    }
+    catch ($e) {
+        return "$url failed: no response";
+    }
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+
+say for $pipeline->("http://127.0.0.1:$port/");
+# http://127.0.0.1:.../ failed: no response
+```
+
+The error itself, in `$e`, says why, such as "Connection refused".
+The words depend on the operating system, so this program doesn't
+print them.
+
+`use experimental qw(try)` turns on `try` and `catch`, and must come
+after `use Mojo::Base`. That line turns every warning back on,
+including the one for using `try`, so in the other order, Perl warns
+"try/catch is experimental" each time.
+
+**Where next**
+
+[Read JSON from an API](#read-json-from-an-api).
+
+### Read JSON from an API
+
+**The problem**
+
+You're calling a web API that answers in JSON, once for each of your
+values, and you want the answers as Perl data.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, which looks tracks up by title. Leave this
+# part out, and use your own.
+my %tracks = (
+    'Dancing Queen'         => {artist => 'Abba',  year => 1976},
+    'Parklife'              => {artist => 'Blur',  year => 1994},
+    'Sunshine of Your Love' => {artist => 'Cream', year => 1967},
+);
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/track' => sub ($c) {
+        my $title = $c->param('title');
+        $c->render(json => {title => $title, %{ $tracks{$title} }});
+    },
+);
+$ua->server->app($app);
+
+# Look a title up, and give the API's answer as a hash.
+async sub look_up ($title) {
+    my $tx = await $ua->get_p('/track' => form => {title => $title});
+    return $tx->result->json;
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&look_up));
+
+for my $track ($pipeline->('Parklife', 'Dancing Queen')) {
+    say "$track->{title}, by $track->{artist}, $track->{year}";
+}
+# Parklife, by Blur, 1994
+# Dancing Queen, by Abba, 1976
+```
+
+**How it works**
+
+`$ua->get_p('/track' => form => {title => $title})` adds the title to
+the URL, as `/track?title=Parklife`, taking care of spaces and other
+characters that need it.
+
+`$tx->result->json` decodes the JSON in the response, and gives Perl
+data: here, a hash for each track. Each result of the pipeline is one
+of those hashes.
+
+**What can go wrong**
+
+`json` gives `undef` if the response isn't JSON, such as an error page
+in HTML. Check the status first, as
+[Check each response's status](#check-each-responses-status) does,
+before you trust what `json` gives.
+
+**Where next**
+
+[Send JSON to an API](#send-json-to-an-api).
+
+### Send JSON to an API
+
+**The problem**
+
+Now you want to send data: one POST request for each record, with the
+record as JSON.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, which saves a track and says it has.
+# Leave this part out, and use your own.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->post(
+    '/tracks' => sub ($c) {
+        my $track = $c->req->json;
+        $c->render(json => {saved => $track->{title}}, status => 201);
+    },
+);
+$ua->server->app($app);
+
+# Send a track, and say what the API said.
+async sub save ($track) {
+    my $tx  = await $ua->post_p('/tracks' => json => $track);
+    my $res = $tx->result;
+    return $res->code . ': saved ' . $res->json->{saved};
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&save));
+
+say for $pipeline->(
+    {title => 'Song 2',      artist => 'Blur'},
+    {title => 'Waterloo',    artist => 'Abba'},
+    {title => 'White Room',  artist => 'Cream'},
+);
+# 201: saved Song 2
+# 201: saved Waterloo
+# 201: saved White Room
+```
+
+**How it works**
+
+`$ua->post_p('/tracks' => json => $track)` sends a POST request, with
+the hash encoded as JSON and the content type set to say so.
+
+Each value of the pipeline is a hash, a whole record, and the block
+gets each one as `$track`. Values don't have to be strings.
+
+**What can go wrong**
+
+Sending many changes at once can be more than an API allows. Many
+answer 429, "Too Many Requests", when you go too fast. Keep the first
+argument to `in_futures` small, check each status, and see the API's
+own guidance for how many to send at once.
+
+**Where next**
+
+[Give up on a slow request](#give-up-on-a-slow-request).
+
+### Give up on a slow request
+
+**The problem**
+
+A server sometimes takes far too long to answer. You'd rather give up
+on that request after a while than wait for ever.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use experimental qw(try);
+use Mojo::IOLoop;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+# Give up on any request that takes more than half a second.
+my $ua = Mojo::UserAgent->new(request_timeout => 0.5);
+
+# A server to try it against, with one page that takes two seconds.
+# Leave this part out, and use your own URLs.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/page/:n' => sub ($c) {
+        my $tx      = $c->render_later->tx;
+        my $seconds = $c->param('n') eq 'slow' ? 2 : 0.1;
+        Mojo::IOLoop->timer($seconds => sub { $c->render(text => 'page ' . $c->param('n')) });
+    },
+);
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    try {
+        my $tx = await $ua->get_p($url);
+        return "$url: " . $tx->result->text;
+    }
+    catch ($e) {
+        return "$url failed: $e" =~ s( \s+ \z )()xr;
+    }
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+
+say for $pipeline->('/page/1', '/page/slow', '/page/2');
+# /page/1: page 1
+# /page/slow failed: Request timeout at ... line ...
+# /page/2: page 2
+```
+
+**How it works**
+
+`request_timeout => 0.5` tells the user agent to give up on any request
+that hasn't finished within half a second. That request's promise is
+rejected with "Request timeout", which the block catches, so the run
+goes on.
+
+The timeout is for each request, not for the run. The other pages are
+fetched as normal, at the same time.
+
+Mojo gives the reason as a string without a line ending, so Perl adds
+where it was raised: the line of your `await`. `s( \s+ \z )()xr`
+takes the line ending off the end of it all, so the result reads as
+one line.
+
+**What can go wrong**
+
+Without the `try`, a timeout stops the whole run, in its turn, as any
+error does:
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::IOLoop;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $ua = Mojo::UserAgent->new(request_timeout => 0.5);
+
+# A server to try it against, where every page takes two seconds.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/page/:n' => sub ($c) {
+        my $tx = $c->render_later->tx;
+        Mojo::IOLoop->timer(2 => sub { $c->render(text => 'page ' . $c->param('n')) });
+    },
+);
+$ua->server->app($app);
+
+async sub fetch ($url) {
+    my $tx = await $ua->get_p($url);
+    return $tx->result->text;
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+
+eval { $pipeline->('/page/1') };
+print $@;
+# Pipeline stage #1 failed at ... line ...:
+#     Request timeout at ... line ...
+```
+
+The first line names the line of your program that ran the pipeline.
+The second is the error itself, with the line of the `await` that met
+it.
+
+**Where next**
+
+[A note on Net::Async::HTTP](#a-note-on-netasynchttp).
+
+### A note on Net::Async::HTTP
+
+If you use IO::Async, you'd expect to use Net::Async::HTTP, its HTTP
+client, and it does work with these stages. But for now, this guide
+uses Mojo::UserAgent, as Net::Async::HTTP doesn't yet do quite what
+the stages promise. Here's why, and what to do if you need it.
+
+**What happens.** By default, Net::Async::HTTP opens one connection to
+each server, and sends every request down it, one after another. So
+however many requests the stage has waiting, a server that answers a
+connection's requests one at a time, as many do, answers them one at a
+time. Four requests that take a second each take four seconds.
+
+Setting `max_connections_per_host => 0` lets it open as many
+connections as it needs, and that mostly fixes it. But in version 0.50,
+the newest when this was written, a request can still end up waiting
+for a connection that's busy, instead of getting one of its own. Four
+requests that take a second each take two seconds, not one. With eight
+or sixteen, it's still two: one extra round of waiting, whatever the
+number.
+
+These are the times we measured, on macOS with Perl 5.36, with
+Net::Async::HTTP 0.50, IO::Async 0.805 and Future 0.54, for four
+requests that a server answers after one second each:
+
+| Client and setting | Time |
+|---|---|
+| Net::Async::HTTP, as it comes | 4 seconds |
+| Net::Async::HTTP, `max_connections_per_host => 0` | 2 seconds |
+| Mojo::UserAgent, as it comes | 1 second |
+
+**Why.** When a connection becomes free, Net::Async::HTTP gives it to
+the request that's been waiting longest, and cancels the connection
+that was being opened for that request. When several new connections
+open at once and finish in a different order, that cancels a connection
+another request was counting on. It came in with version 0.37, of
+2014, so every version since has it. It has been reported to the
+module's author, with a fix.
+
+**What to do.** If you can, use Mojo::UserAgent, as this guide does.
+If you need Net::Async::HTTP, give it `max_connections_per_host => 0`
+always: it's twice as fast as the default for slow requests, and the
+extra round costs little when there are many. For example:
+
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Net::Async::HTTP;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $loop = IO::Async::Loop->new;
+my $http = Net::Async::HTTP->new(max_connections_per_host => 0);
+$loop->add($http);
+
+async sub fetch ($url) {
+    my $response = await $http->GET($url);
+    return $response->decoded_content;
+}
+
+my $pipeline = Ekorn::Pipeline->new(in_futures(10, \&fetch));
+say 'ready to fetch';    # ready to fetch
+```
+
+This guide will add recipes for Net::Async::HTTP once a version without
+the extra round is released.
