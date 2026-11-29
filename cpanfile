@@ -38,6 +38,10 @@ on develop => sub {
     requires 'Future::Mojo';
     # Ekorn::Pipeline's from_csv, which Ekorn only recommends.
     requires 'Text::CSV';
+    # A recipe's rows, read and written outside the loop
+    # (Ekorn-Pipeline's 2026-0064, D10).
+    requires 'DBIx::Squirrel';
+    requires 'DBD::SQLite';
 
     requires 'Devel::Cover';
     # The version that writes META.json, which Minilla names in it, so

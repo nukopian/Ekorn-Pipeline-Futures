@@ -4811,6 +4811,7 @@ from an earlier chapter, linked from its "How it works".
 - [Check every link in a list, and report the broken ones](#check-every-link-in-a-list-and-report-the-broken-ones)
 - [Copy a whole API collection to a file](#copy-a-whole-api-collection-to-a-file)
 - [Crawl a site, a few links deep](#crawl-a-site-a-few-links-deep)
+- [Fill in database rows from an API](#fill-in-database-rows-from-an-api)
 
 ### Check every link in a list, and report the broken ones
 
@@ -5127,3 +5128,116 @@ the next level, or the crawl wanders off.
 
 Check the site's `robots.txt` before you crawl it, and keep the limit
 small: a crawler can ask a site for a great deal very quickly.
+
+**Where next**
+
+[Fill in database rows from an API](#fill-in-database-rows-from-an-api).
+
+### Fill in database rows from an API
+
+**The problem**
+
+A table in your database has a column to fill in, from a web API: each
+row's title, looked up to find its artist. There are many rows, and
+you'd like several looked up at once, with the database read and
+written as usual.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait,
+DBIx::Squirrel, which reads the rows through Ekorn's stages, and
+DBD::SQLite, for the database in the program:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait DBIx::Squirrel DBD::SQLite
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use DBIx::Squirrel;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+# A database to try it with, in memory, with no artists yet. Use your
+# own.
+my $dbh = DBIx::Squirrel->connect('dbi:SQLite:dbname=:memory:', '', '', {RaiseError => 1});
+$dbh->do('CREATE TABLE track (id INTEGER PRIMARY KEY, title TEXT, artist TEXT)');
+$dbh->do('INSERT INTO track (title) VALUES (?)', undef, $_)
+    for 'Parklife', 'Waterloo', 'White Room';
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against. Leave this part out, and use your own.
+my %artist = (Parklife => 'Blur', Waterloo => 'Abba', 'White Room' => 'Cream');
+my $app    = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/artist' => sub ($c) { $c->render(json => {artist => $artist{ $c->param('title') }}) },
+);
+$ua->server->app($app);
+
+# Look a row's title up, giving its id and artist.
+async sub artist_of ($row) {
+    my $tx = await $ua->get_p('/artist' => form => {title => $row->title});
+    return {id => $row->id, artist => $tx->result->json->{artist}};
+}
+
+# Write a row's artist back.
+sub save ($found) {
+    $dbh->do('UPDATE track SET artist = ? WHERE id = ?', undef, $found->{artist}, $found->{id});
+    return $found->{id};
+}
+
+my @saved = $dbh->results(
+    'SELECT id, title FROM track WHERE artist IS NULL',
+    in_futures(5, \&artist_of),
+    \&save,
+)->all;
+say scalar(@saved), ' rows filled in';    # 3 rows filled in
+
+for my $row ($dbh->results('SELECT title, artist FROM track ORDER BY id')->all) {
+    say $row->title, ', by ', $row->artist;
+}
+# Parklife, by Blur
+# Waterloo, by Abba
+# White Room, by Cream
+```
+
+**How it works**
+
+DBIx::Squirrel is a DBI wrapper that runs a query's rows through Ekorn
+stages. `$dbh->results($sql, @stages)` gives an iterator of the rows,
+each as an object with a method for each column, through the stages
+after the SQL.
+
+So the rows are the source: the database is read a row at a time, and
+`in_futures(5, \&artist_of)` looks up five at a time. `artist_of` is
+given each row, and reads `$row->title` from it.
+
+`\&save` is an ordinary stage after it, which writes each answer back
+with an `UPDATE`, as each comes. `->all` runs it all, and gives what
+`save` returns: each row's id.
+
+The database work is done outside the block, before and after it: the
+`SELECT` that gives the rows, and the `UPDATE` in the stage after.
+Only the web requests are in the block.
+
+**What can go wrong**
+
+Don't call the database from inside the block. The DBI waits for the
+database by stopping the whole program, as `sleep` does, so every
+request in flight would wait with it, as
+[Run three slow look-ups at once](#run-three-slow-look-ups-at-once)'s
+mistake shows. Reading and writing around the stage, as here, is fine.
+When the slow work *is* the database, such as many slow queries, use
+Ekorn::Pipeline::Workers, whose workers each run their own.
+
+`save` runs between the stage's waits, so while it writes, the requests
+in flight wait to be answered. A quick `UPDATE` costs little. If each
+write is slow, gather the answers with `batch`, as in
+[Send values to an API in batches](#send-values-to-an-api-in-batches),
+and write each batch in one transaction.

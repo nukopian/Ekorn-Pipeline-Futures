@@ -119,7 +119,7 @@ jobs:
           install-modules-args: --with-recommends
           # What the recipes use beyond the test recommends: the
           # cpanfile's develop requires, less what only maintainers need.
-          install-modules: Text::CSV
+          install-modules: Text::CSV DBIx::Squirrel DBD::SQLite
       - name: prove
         timeout-minutes: 10
         run: prove -l xt/howto.t xt/manuals.t

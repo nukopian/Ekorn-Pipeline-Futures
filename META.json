@@ -33,6 +33,8 @@
       },
       "develop" : {
          "requires" : {
+            "DBD::SQLite" : "0",
+            "DBIx::Squirrel" : "0",
             "Devel::Cover" : "0",
             "Future::AsyncAwait" : "0",
             "Future::Mojo" : "0",
