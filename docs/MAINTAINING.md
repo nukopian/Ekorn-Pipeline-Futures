@@ -32,7 +32,21 @@ distribution's name in place of Ekorn-Pipeline's. What differs:
   perlbrew exec --with perl-5.36.3@ekorn-pipeline-futures scripts/coverage
   ```
 
-- **There are no generated manuals** and no `xt/` yet.
+- **The how-to is a manual,** as Ekorn's are: edit `docs/HOWTO.md`,
+  never the POD, then make
+  `lib/Ekorn/Pipeline/Futures/Manual/HowTo.pod` from it, and run `xt/`,
+  which runs each recipe alone, as it stands (2026-0064's D7), and
+  checks the manual is current:
+
+  ```sh
+  perlbrew exec --with perl-5.36.3@ekorn-pipeline-futures scripts/manuals
+  perlbrew exec --with perl-5.36.3@ekorn-pipeline-futures prove -l xt
+  ```
+
+  `scripts/manuals`, `xt/manuals.t` and `xt/lib/Examples.pm` are
+  Ekorn's, copied; a change to them that suits Ekorn's copies goes to
+  those too. A PDF of the how-to, for reading, is
+  `scripts/readme-pdf.sh docs/HOWTO.md`.
 
 - **Minilla builds from what git tracks.** `minil build` and `minil
   dist` gather the files `git ls-files` lists, so a new test or module

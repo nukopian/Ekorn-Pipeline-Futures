@@ -34,8 +34,14 @@
       "develop" : {
          "requires" : {
             "Devel::Cover" : "0",
+            "Future::AsyncAwait" : "0",
+            "Future::Mojo" : "0",
+            "IO::Async" : "0",
             "JSON::PP" : "4.18",
             "Minilla" : "0",
+            "Mojolicious" : "0",
+            "Net::Async::HTTP" : "0",
+            "Net::Async::HTTP::Server" : "0",
             "Perl::Critic" : "0",
             "Perl::Tidy" : "0",
             "Pod::Coverage" : "0",

@@ -28,6 +28,15 @@ on test => sub {
 };
 
 on develop => sub {
+    # What the how-to's recipes use, so that xt/howto.t fails without
+    # it, rather than skipping (Ekorn-Pipeline's 2026-0064, D7).
+    requires 'Future::AsyncAwait';
+    requires 'IO::Async';
+    requires 'Net::Async::HTTP';
+    requires 'Net::Async::HTTP::Server';
+    requires 'Mojolicious';
+    requires 'Future::Mojo';
+
     requires 'Devel::Cover';
     # The version that writes META.json, which Minilla names in it, so
     # that it doesn't change with the library that built it.

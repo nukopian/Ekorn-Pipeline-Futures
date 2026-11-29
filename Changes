@@ -2,7 +2,8 @@ Revision history for Ekorn-Pipeline-Futures
 
 Unreleased
 
-    Stages that wait on Futures and promises, for concurrent I/O.
+    Stages that wait on Futures and promises, for concurrent I/O, with a
+    user guide of tested recipes.
 
     - in_futures and in_futures_any: a block for each value, giving
       what Future::AsyncAwait's await takes, such as an IO::Async
@@ -12,3 +13,6 @@ Unreleased
     - What a block gives that's still waiting after the stage waited on
       it croaks saying so, apart from a loop known to be running, which
       has its own message (Ekorn-Pipeline 2026-0064, D2).
+    - A user guide, Ekorn::Pipeline::Futures::Manual::HowTo: recipes,
+      each a whole program, tested as it stands on Linux, macOS and
+      Windows (Ekorn-Pipeline 2026-0064, D7).

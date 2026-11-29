@@ -93,6 +93,34 @@ jobs:
       - name: prove
         run: prove -l t
 
+  # The how-to's recipes, each run as it stands, and the manuals made
+  # from it, on Linux, macOS and Windows, as the how-to promises its
+  # readers (Ekorn-Pipeline's 2026-0064, D7). The cpanfile's test
+  # recommends are what the recipes use. Strawberry Perl on Windows, and
+  # Git told not to turn LF into CRLF, as in the windows job.
+  howto:
+    name: how-to (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - name: LF as it is
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shogo82148/actions-setup-perl@eebc5c886de14ebbfcd2493d49a12007d2c30477 # v1.44.5
+        with:
+          perl-version: "5.36"
+          distribution: ${{ runner.os == 'Windows' && 'strawberry' || 'default' }}
+          install-modules-with: cpanm
+          install-modules-args: --with-recommends
+      - name: prove
+        timeout-minutes: 10
+        run: prove -l xt/howto.t xt/manuals.t
+
   # Perl::Critic and Perl::Tidy on Perl 5.44, as Perl::Critic takes
   # keywords from the Perl it runs on.
   style:
@@ -109,7 +137,7 @@ jobs:
       - name: perltidy
         run: |
           status=0
-          for f in $(git ls-files 'lib/*.pm' 't/*.t' 'xt/*.t' 'scripts/coverage'); do
+          for f in $(git ls-files 'lib/*.pm' 't/*.t' 'xt/*.t' 'xt/lib/*.pm' 'scripts/coverage' 'scripts/manuals'); do
             perltidy "$f" | diff -u "$f" - || status=1
           done
           exit $status
@@ -129,7 +157,7 @@ jobs:
           install-modules-args: --with-develop --with-recommends
       - name: coverage
         run: scripts/coverage
-      - name: the POD's spelling, as Minilla's release test checks it
+      - name: the POD's spelling, as Minilla's release test checks it, the manuals and the how-to
         run: prove -l xt
 
   # Secrets in any commit, not only the latest: betterleaks over the
