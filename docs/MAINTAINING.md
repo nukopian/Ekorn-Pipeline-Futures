@@ -68,4 +68,32 @@ distribution's name in place of Ekorn-Pipeline's. What differs:
   perlbrew exec --with perl-5.36.3@dbix-squirrel-2 cpanm -n --reinstall . && rm -rf blib Build _build_params
   ```
 
+- **`main` is protected by a ruleset,** not by the classic branch
+  protection Ekorn-Pipeline's `main` has, as 2026-0064's D14 says. Its rules
+  are the same: signed commits, a linear history, every CI job passing,
+  and no force-push or deletion, by admins either. It was made before
+  `main` existed, so the first release's push is checked too. To see
+  the rules that apply to `main`:
+
+  ```sh
+  gh api repos/nukopian/Ekorn-Pipeline-Futures/rules/branches/main --jq '.[] | .type, (.parameters.required_status_checks[]?.context)'
+  ```
+
+- **Changing the CI matrix:** `main` requires each CI job by name, so a
+  job renamed, added or removed means changing the required checks to
+  match; otherwise `main` waits for a check that never reports.
+  Once the jobs have passed on `develop`, this makes the checks the
+  jobs that ran on `develop`'s tip, keeping the other rules. It's a
+  GitHub setting, so Iain runs it, or says Claude may, from this
+  directory, then reads the rules again with the command above:
+
+  ```sh
+  git fetch -q origin
+  id=$(gh api repos/nukopian/Ekorn-Pipeline-Futures/rulesets --jq '.[] | select(.name == "main") | .id')
+  gh api "repos/nukopian/Ekorn-Pipeline-Futures/commits/$(git rev-parse origin/develop)/check-runs?per_page=100" | jq '{rules: [{type: "deletion"}, {type: "non_fast_forward"}, {type: "required_signatures"}, {type: "required_linear_history"}, {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, do_not_enforce_on_create: false, required_status_checks: ([.check_runs[].name] | unique | map({context: ., integration_id: 15368}))}}]}' | gh api --method PUT "repos/nukopian/Ekorn-Pipeline-Futures/rulesets/${id}" --silent --input -
+  ```
+
+  `15368` is GitHub Actions, so only a job in this repository's
+  workflows can satisfy a check.
+
 When it stands alone, this file takes its own steps.
