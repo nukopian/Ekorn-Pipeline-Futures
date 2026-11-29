@@ -19,7 +19,30 @@ each one is a complete program: copy it into a file, run it, and it
 prints what the guide says it prints. Every recipe is tested that way,
 on Linux, macOS and Windows.
 
+## Where to start
+
+The guide is long, but you needn't read it all. Pick the path that
+fits you:
+
+- **New to Futures and event loops?** Read
+  [Before you start](#before-you-start-futures-promises-and-loops),
+  then chapters [1](#1-first-steps) and [2](#2-web-requests-with-mojouseragent).
+- **Already using Mojolicious?** Read [chapter 2](#2-web-requests-with-mojouseragent),
+  then [chapter 9](#9-whole-problems-start-to-finish).
+- **Already using Ekorn pipelines?** Read [chapter 1](#1-first-steps),
+  then chapters [4](#4-ekorns-stages-before-and-after) to
+  [8](#8-building-on-it), where Ekorn's own parts meet the stage.
+- **Using DBIx::Squirrel?** Read
+  [Fill in database rows from an API](#fill-in-database-rows-from-an-api).
+- **Choosing between Futures, Workers or neither?** Read
+  [Should I use this, Ekorn::Pipeline::Workers, or neither?](#should-i-use-this-ekornpipelineworkers-or-neither),
+  then [chapter 10](#10-limits-and-every-message-explained).
+- **Something went wrong?** Read [chapter 7](#7-when-things-go-wrong),
+  then [Every message the stages give](#every-message-the-stages-give).
+
 ## Contents
+
+- [Where to start](#where-to-start)
 
 - [Before you start: Futures, promises and loops](#before-you-start-futures-promises-and-loops)
 - [1. First steps](#1-first-steps)

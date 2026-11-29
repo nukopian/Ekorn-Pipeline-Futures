@@ -28,9 +28,55 @@ each one is a complete program: copy it into a file, run it, and it
 prints what the guide says it prints. Every recipe is tested that way,
 on Linux, macOS and Windows.
 
+=head1 Where to start
+
+The guide is long, but you needn't read it all. Pick the path that
+fits you:
+
+=over 4
+
+=item *
+
+B<New to Futures and event loops?> Read
+L<Before you start|/"Before you start: Futures, promises and loops">,
+then chapters L<1|/"1. First steps"> and L<2|/"2. Web requests, with Mojo::UserAgent">.
+
+=item *
+
+B<Already using Mojolicious?> Read L<chapter 2|/"2. Web requests, with Mojo::UserAgent">,
+then L<chapter 9|/"9. Whole problems, start to finish">.
+
+=item *
+
+B<Already using Ekorn pipelines?> Read L<chapter 1|/"1. First steps">,
+then chapters L<4|/"4. Ekorn's stages, before and after"> to
+L<8|/"8. Building on it">, where Ekorn's own parts meet the stage.
+
+=item *
+
+B<Using DBIx::Squirrel?> Read
+L<Fill in database rows from an API|/"Fill in database rows from an API">.
+
+=item *
+
+B<Choosing between Futures, Workers or neither?> Read
+L<Should I use this, Ekorn::Pipeline::Workers, or neither?|/"Should I use this, Ekorn::Pipeline::Workers, or neither?">,
+then L<chapter 10|/"10. Limits, and every message explained">.
+
+=item *
+
+B<Something went wrong?> Read L<chapter 7|/"7. When things go wrong">,
+then L<Every message the stages give|/"Every message the stages give">.
+
+=back
+
 =head1 Contents
 
 =over 4
+
+=item *
+
+L<Where to start|/"Where to start">
 
 =item *
 
