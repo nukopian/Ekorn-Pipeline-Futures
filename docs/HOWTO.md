@@ -29,6 +29,7 @@ on Linux, macOS and Windows.
 - [6. Order, and where each result came from](#6-order-and-where-each-result-came-from)
 - [7. When things go wrong](#7-when-things-go-wrong)
 - [8. Building on it](#8-building-on-it)
+- [9. Whole problems, start to finish](#9-whole-problems-start-to-finish)
 
 ## 1. First steps
 
@@ -4794,3 +4795,335 @@ and feed the run from that.
 
 Call `close` when there are no more values, or the look-ups still
 waiting are never finished.
+
+**Where next**
+
+[Chapter 9](#9-whole-problems-start-to-finish) puts it all together, to
+solve whole problems.
+
+## 9. Whole problems, start to finish
+
+The recipes so far each show one thing. These solve a whole problem,
+with Ekorn's sources, stages and sinks around `in_futures`, as you'd
+write them for real. Each is longer, but every part of it is a recipe
+from an earlier chapter, linked from its "How it works".
+
+- [Check every link in a list, and report the broken ones](#check-every-link-in-a-list-and-report-the-broken-ones)
+- [Copy a whole API collection to a file](#copy-a-whole-api-collection-to-a-file)
+- [Crawl a site, a few links deep](#crawl-a-site-a-few-links-deep)
+
+### Check every link in a list, and report the broken ones
+
+**The problem**
+
+You keep a list of links, perhaps from a site's pages. Some will
+have broken since you last looked. You'd like to check them all, many
+at a time, and get a spreadsheet of the broken ones, and a count.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious, Future::AsyncAwait and
+Text::CSV:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait Text::CSV
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use experimental qw(try);
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(count_into drop_if from_file take_if to_csv);
+
+# A list of links to try it with. Use your own.
+open my $out, '>', 'links.txt' or die "Can't write links.txt: $!\n";
+print {$out} "# The site's links\n/about\n/old-page\n\n/contact\n/broken\n";
+close $out or die "Can't write links.txt: $!\n";
+
+my $ua = Mojo::UserAgent->new(request_timeout => 10);
+
+# A site to try it against, with /old-page gone and /broken failing.
+# Leave this part out, and use your own links.
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get('/about'   => sub ($c) { $c->render(text => 'About us') });
+$app->routes->get('/contact' => sub ($c) { $c->render(text => 'Contact us') });
+$app->routes->get('/broken'  => sub ($c) { $c->render(text => 'oops', status => 500) });
+$ua->server->app($app);
+
+# Check a link, giving it with its status, or why there was none.
+async sub check ($url) {
+    try {
+        my $tx = await $ua->head_p($url);
+        return {url => $url, status => $tx->result->code};
+    }
+    catch ($e) {
+        return {url => $url, status => $e =~ s( \s+ \z )()xr};
+    }
+}
+
+my($checked, $broken);
+my $pipeline = Ekorn::Pipeline->new(
+    drop_if { m( \A \s* (?: \# | \z ) )x },
+    count_into(\$checked),
+    in_futures(10, \&check),
+    take_if { $_->{status} !~ m( \A [23] \d\d \z )x },
+    count_into(\$broken),
+    to_csv(file => 'broken.csv', header => [qw(url status)]),
+);
+
+$pipeline->iterator(from_file('links.txt'))->();
+say "$broken of $checked links are broken";    # 2 of 4 links are broken
+
+open my $in, '<', 'broken.csv' or die "Can't read broken.csv: $!\n";
+print <$in>;
+# url,status
+# /old-page,404
+# /broken,500
+```
+
+**How it works**
+
+Each part is one you've met:
+
+- `from_file` reads the list a line at a time, as in
+  [Fetch the URLs listed in a file](#fetch-the-urls-listed-in-a-file),
+  and `drop_if` drops its comments and blank lines, as in
+  [Drop blank lines and comments before they're fetched](#drop-blank-lines-and-comments-before-theyre-fetched).
+- `in_futures(10, \&check)` checks ten links at a time. `check` asks
+  for each with `head_p`, a HEAD request: the status without the page,
+  which is all a link checker needs.
+- `check` catches a request that got no response at all, and gives its
+  reason as the status, as in
+  [Keep going: turn each failure into a result](#keep-going-turn-each-failure-into-a-result),
+  so one dead server can't stop the run.
+- `take_if` keeps the links whose status isn't 2xx or 3xx, and the two
+  `count_into` count what went in and what was kept, as in
+  [Count what goes in and what comes out](#count-what-goes-in-and-what-comes-out).
+- `to_csv` writes the broken ones to a spreadsheet, as in
+  [Save the results as CSV](#save-the-results-as-csv).
+
+Calling the iterator, `->()`, runs it to the end, as the sink has the
+only answer, the number of rows it wrote.
+
+`request_timeout => 10` gives up on a link that takes more than ten
+seconds, so a server that never answers can't hold the run up.
+
+**What can go wrong**
+
+Some servers answer HEAD requests wrongly, or not at all, while GET
+works. If a link you know is fine shows as broken, try `get_p` in place
+of `head_p`, which fetches the whole page.
+
+Be polite to other people's sites: ten at a time, to many servers, is
+fine; ten at a time to one small site may not be. See
+[Give each server a limit of its own](#give-each-server-a-limit-of-its-own).
+
+**Where next**
+
+[Copy a whole API collection to a file](#copy-a-whole-api-collection-to-a-file).
+
+### Copy a whole API collection to a file
+
+**The problem**
+
+An API gives you its records a page at a time, and you want all of
+them, saved to a file that other programs can read: every page fetched,
+several at once, and every record written out.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(counter take_while to_jsonl);
+
+my $ua = Mojo::UserAgent->new;
+
+# An API to try it against, with five tracks, two to a page. Leave this
+# part out, and use your own.
+my @tracks = (
+    {title => 'Waterloo',      artist => 'Abba'},
+    {title => 'Parklife',      artist => 'Blur'},
+    {title => 'Song 2',        artist => 'Blur'},
+    {title => 'White Room',    artist => 'Cream'},
+    {title => 'Dancing Queen', artist => 'Abba'},
+);
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/tracks' => sub ($c) {
+        my $first = ($c->param('page') - 1) * 2;
+        my $last  = $first + 1 > $#tracks ? $#tracks : $first + 1;
+        $c->render(json => $first > $#tracks ? [] : [@tracks[$first .. $last]]);
+    },
+);
+$ua->server->app($app);
+
+# Fetch a page of tracks, as an array.
+async sub fetch_page ($page) {
+    my $tx = await $ua->get_p('/tracks' => form => {page => $page});
+    return $tx->result->json;
+}
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, \&fetch_page),
+    take_while { @$_ > 0 },
+    sub ($page) { @$page },
+    to_jsonl(file => 'tracks.jsonl', json => {canonical => 1}),
+);
+
+my $written = $pipeline->iterator(counter(1))->();
+say "$written tracks written";    # 5 tracks written
+
+open my $in, '<', 'tracks.jsonl' or die "Can't read tracks.jsonl: $!\n";
+print <$in>;
+# {"artist":"Abba","title":"Waterloo"}
+# {"artist":"Blur","title":"Parklife"}
+# {"artist":"Blur","title":"Song 2"}
+# {"artist":"Cream","title":"White Room"}
+# {"artist":"Abba","title":"Dancing Queen"}
+```
+
+**How it works**
+
+- `counter(1)` gives the page numbers, and `take_while` stops at the
+  first empty page, as in
+  [Fetch numbered pages until one comes back empty](#fetch-numbered-pages-until-one-comes-back-empty).
+- `in_futures(3, ...)` fetches three pages at a time, in order, so the
+  records stay in the API's order.
+- `sub ($page) { @$page }` turns each page into its tracks, each a
+  result of its own, as in
+  [Turn one response into several results](#turn-one-response-into-several-results).
+- `to_jsonl` writes each track as a line of JSON, as in
+  [Save the results as JSON Lines](#save-the-results-as-json-lines).
+
+Each page's tracks are written as soon as the page comes, so a
+collection of millions is never all in memory.
+
+**What can go wrong**
+
+If the API's records can change while you're copying, a record can move
+from one page to the next between requests, and be copied twice, or
+not at all. Many APIs offer a cursor, or a way to sort by a field that
+doesn't change, for that.
+
+**Where next**
+
+[Crawl a site, a few links deep](#crawl-a-site-a-few-links-deep).
+
+### Crawl a site, a few links deep
+
+**The problem**
+
+Starting from one page, you want to find the pages it links to, the
+pages those link to, and so on, to a set depth: each page fetched once,
+and each level's pages fetched several at once.
+
+**You'll need**
+
+Ekorn::Pipeline::Futures, Mojolicious and Future::AsyncAwait:
+
+```sh
+cpanm Ekorn::Pipeline::Futures Mojolicious Future::AsyncAwait
+```
+
+**The program**
+
+```perl
+use v5.36;
+use Mojo::Base -strict, -async_await;
+use Mojo::UserAgent;
+use Mojolicious;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+use Ekorn::Pipeline::Tooling qw(drop_if);
+
+my $ua = Mojo::UserAgent->new;
+
+# A site to try it against. Leave this part out, and use your own.
+my %links = (
+    '/'  => ['/a', '/b'],
+    '/a' => ['/b', '/c'],
+    '/b' => ['/'],
+    '/c' => ['/d'],
+    '/d' => [],
+);
+my $app = Mojolicious->new;
+$app->log->level('fatal');
+$app->routes->get(
+    '/*page' => {page => ''} => sub ($c) {
+        my $page = '/' . $c->param('page');
+        $c->render(text => join '', map {qq(<a href="$_">$_</a>\n)} @{ $links{$page} });
+    },
+);
+$ua->server->app($app);
+
+# Fetch a page, and give each link on it.
+async sub links_of ($url) {
+    my $tx = await $ua->get_p($url);
+    return $tx->result->dom->find('a[href]')->map(attr => 'href')->each;
+}
+
+my %seen  = ('/' => 1);
+my @level = ('/');
+
+for my $depth (0 .. 2) {
+    say "depth $depth: @level";
+    last if $depth == 2;
+    @level = Ekorn::Pipeline->new(
+        in_futures(10, \&links_of),
+        drop_if { $seen{$_}++ },
+    )->(@level);
+    last unless @level;
+}
+# depth 0: /
+# depth 1: /a /b
+# depth 2: /c
+```
+
+**How it works**
+
+The crawl goes a level at a time. Each level is one run of a pipeline:
+the level's pages go in, ten at a time, and the links found on them come
+out.
+
+- `links_of` fetches a page and gives each link on it, as a result of
+  its own. `->dom` parses the page's HTML with Mojo::DOM, and
+  `find('a[href]')` finds its links.
+- `drop_if { $seen{$_}++ }` drops each link already seen, and marks
+  the rest seen as it goes, so no page is fetched twice: `/b` links back
+  to `/`, which isn't fetched again.
+- The next level is the links that are left. The loop stops at depth 2,
+  or sooner if a level finds nothing new.
+
+So `/`, `/a` and `/b` are fetched, and `/c` is found but not fetched,
+as it's at the last depth.
+
+**What can go wrong**
+
+A real site has links to other sites, to images, and with `#` parts
+and query strings. Turn each link into a full URL, `Mojo::URL->new($href)->to_abs($base)`,
+and keep only those on the site you mean to crawl, before they reach
+the next level, or the crawl wanders off.
+
+Check the site's `robots.txt` before you crawl it, and keep the limit
+small: a crawler can ask a site for a great deal very quickly.
