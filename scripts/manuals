@@ -104,20 +104,18 @@ sub code ($text) {
 }
 
 # Return text, without links, as POD: inline code as C<>, bold as B<>,
-# italics as I<>, and < and > escaped.
+# italics as I<>, and < and > escaped. Each code span is held back, as a
+# number between \x01s, while the rest is converted, so that bold or
+# italics can have code in them (Ekorn-Pipeline 2026-0069).
 sub formatted ($text) {
-    my @parts = split m( (`[^`]*`) )x, $text;
-    for my $part (@parts) {
-        if ($part =~ m( \A ` (.*) ` \z )xs) {
-            $part = code($1);
-            next;
-        }
-        die "A code span isn't closed: $part\n" if $part =~ m( ` )x;
-        $part =~ s( ([<>]) )($1 eq '<' ? 'E<lt>' : 'E<gt>')xge;
-        $part =~ s( \*\* ([^*]+) \*\* )(B<$1>)xg;
-        $part =~ s( \* (?=\S) ([^*]+?) (?<=\S) \* )(I<$1>)xg;
-    }
-    return join '', @parts;
+    my @code;
+    $text =~ s( ` ([^`]*) ` )(push @code, code($1); "\x01" . $#code . "\x01")xge;
+    die "A code span isn't closed: $text\n" if $text =~ m( ` )x;
+    $text =~ s( ([<>]) )($1 eq '<' ? 'E<lt>' : 'E<gt>')xge;
+    $text =~ s( \*\* ([^*]+) \*\* )(B<$1>)xg;
+    $text =~ s( \* (?=\S) ([^*]+?) (?<=\S) \* )(I<$1>)xg;
+    $text =~ s( \x01 (\d+) \x01 )($code[$1])xg;
+    return $text;
 }
 
 # Return a Markdown link as POD's L<>, given its text, its target, the

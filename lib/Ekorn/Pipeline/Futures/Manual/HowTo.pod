@@ -6030,7 +6030,7 @@ C<Stop>. This guide still names what each program uses.
 
 =item *
 
-**C<in_futures_any> became C<in_futures_as_ready>.** The old name read
+B<C<in_futures_any> became C<in_futures_as_ready>.> The old name read
 like Future's C<needs_any>, which finishes at the first, and the guide
 had to say twice that it doesn't. A future is I<ready> when it's done,
 failed or cancelled, which is when this stage passes a result on.
@@ -6057,21 +6057,21 @@ not from the stages. Each has a recipe:
 
 =item *
 
-**C<sleep> stops everything, silently.** Wait with C<await>, as
+B<C<sleep> stops everything, silently.> Wait with C<await>, as
 L<Run three slow look-ups at once|/"Run three slow look-ups at once">
 shows.
 
 =item *
 
-**C<$_> and the run's context belong to another value after an
-C<await>.** Read them before the first C<await>, as
+B<C<$_> and the run's context belong to another value after an
+C<await>.> Read them before the first C<await>, as
 L<Name the value, rather than reading C<$_> after waiting|/"Name the value, rather than reading $_ after waiting">
 and L<Ask before the first C<await>, not after|/"Ask before the first await, not after">
 show.
 
 =item *
 
-**C<use Mojo::Base> turns warnings back on,** so
+B<C<use Mojo::Base> turns warnings back on,> so
 C<use experimental qw(try)> must come after it, as
 L<Check each response's status|/"Check each response's status"> says.
 
@@ -6096,7 +6096,7 @@ can be wasted.
 
 =item *
 
-**C<from_csv> needs Text::CSV,** which Ekorn::Pipeline only
+B<C<from_csv> needs Text::CSV,> which Ekorn::Pipeline only
 recommended until v0.5.1, so the CSV recipes installed it by name.
 Ekorn now requires it (its roadmap 2026-0068), and this distribution
 requires that Ekorn.

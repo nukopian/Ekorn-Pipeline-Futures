@@ -2,6 +2,13 @@ Revision history for Ekorn-Pipeline-Futures
 
 Unreleased
 
+    Bold around code reads as bold in the manuals.
+
+    - In the manuals' POD, and so on MetaCPAN, bold that starts or ends
+      with code, or has it within, is bold, rather than left with its
+      asterisks, or the text between two such bolds made bold instead
+      (Ekorn-Pipeline 2026-0069).
+
 v0.1.0 2026-11-29
 
     Stages that wait on Futures and promises, for concurrent I/O, with a
