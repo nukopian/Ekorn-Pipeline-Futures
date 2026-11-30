@@ -29,7 +29,7 @@ use Ekorn::Pipeline::Errors  ();
 use Ekorn::Pipeline::Gather  qw(gather);
 use Ekorn::Pipeline::Stop    ();
 
-our $VERSION = 'v0.1.0';
+our $VERSION = 'v0.1.1';
 
 # Its whole purpose is its two stages, so both are exported by default,
 # as Stop and Gather are (Ekorn-Pipeline's 2026-0064, D12).
