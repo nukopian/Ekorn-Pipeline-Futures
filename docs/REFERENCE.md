@@ -221,6 +221,14 @@ say for $where->('a', 'b');
 # B came from b
 ```
 
+Don't try to keep `$_` with `local $_ = $_;`. A `local` of `$_`, or of
+any other package variable or an element of one, mustn't still be in
+force at an `await` that has to wait. Future::AsyncAwait, as of version
+0.71, can't set such a block aside: it panics and aborts the whole
+program, which `try` can't catch. If what's awaited is ready already,
+nothing goes wrong, so a quick test can pass with the mistake in it.
+Name the value, as above, or copy it to a `my`.
+
 A stage after this one sees each result's own original, as the stages
 keep each value's place with it, even when the results come out of
 order, as `in_futures_as_ready`'s do.

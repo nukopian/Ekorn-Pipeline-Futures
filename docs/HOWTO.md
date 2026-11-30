@@ -703,6 +703,40 @@ Each block carries on while the stage is handling Cream, the last
 value, so every result says Cream. With other values or stages, it
 could be any of them.
 
+Trying to keep `$_` with `local` is worse. It stops the whole program:
+
+<!-- not run -->
+```perl
+use v5.36;
+use Future::AsyncAwait;
+use IO::Async::Loop;
+use Ekorn::Pipeline;
+use Ekorn::Pipeline::Futures qw(in_futures);
+
+my $loop = IO::Async::Loop->new;
+
+my $pipeline = Ekorn::Pipeline->new(
+    in_futures(3, async sub {
+        local $_ = $_;    # a mistake: local can't be kept over a wait
+        await $loop->delay_future(after => 0.1);
+        return "found $_";
+    }),
+);
+
+say for $pipeline->(qw(Abba Blur Cream));
+```
+
+The program ends at the first `await`, before any result, with a
+message that starts `Future::AsyncAwait panic`. It isn't an error that
+`try` can catch. It happens only when the block really has to wait: if
+the answer is ready already, the block works, so a quick test may not
+show you the mistake. The same goes for a `local` of any other package
+variable, or of one element of a hash such as `%ENV`, that's still in
+force at the `await`.
+
+The fix is the one above: name the value in the signature, or copy it
+to a `my`.
+
 The same goes for anything else that changes as the run goes on, such
 as Ekorn's `result_original` and `result_number`: read them before the
 first `await`.
@@ -5879,6 +5913,10 @@ not from the stages. Each has a recipe:
   [Name the value, rather than reading `$_` after waiting](#name-the-value-rather-than-reading-_-after-waiting)
   and [Ask before the first `await`, not after](#ask-before-the-first-await-not-after)
   show.
+- **A `local` in force at an `await` that waits ends the program,**
+  `local $_` included. Copy the value to a `my` instead, as
+  [Name the value, rather than reading `$_` after waiting](#name-the-value-rather-than-reading-_-after-waiting)
+  shows.
 - **`use Mojo::Base` turns warnings back on,** so
   `use experimental qw(try)` must come after it, as
   [Check each response's status](#check-each-responses-status) says.

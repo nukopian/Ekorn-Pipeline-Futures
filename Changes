@@ -2,8 +2,14 @@ Revision history for Ekorn-Pipeline-Futures
 
 Unreleased
 
-    Bold around code reads as bold in the manuals.
+    The docs warn of a local over an await, which ends the program, and
+    bold around code reads as bold in the manuals.
 
+    - The POD, the reference and the how-to say not to keep $_, or any
+      other package variable, with local in a block that then waits at
+      an await: Future::AsyncAwait, as of version 0.71, panics and
+      aborts the whole program, which try can't catch (Ekorn-Pipeline
+      2026-0064).
     - In the manuals' POD, and so on MetaCPAN, bold that starts or ends
       with code, or has it within, is bold, rather than left with its
       asterisks, or the text between two such bolds made bold instead

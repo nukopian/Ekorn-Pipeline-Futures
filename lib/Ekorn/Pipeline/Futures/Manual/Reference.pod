@@ -265,6 +265,14 @@ C<await>, and name the value, rather than reading C<$_> after:
     # A came from a
     # B came from b
 
+Don't try to keep C<$_> with C<local $_ = $_;>. A C<local> of C<$_>, or of
+any other package variable or an element of one, mustn't still be in
+force at an C<await> that has to wait. Future::AsyncAwait, as of version
+0.71, can't set such a block aside: it panics and aborts the whole
+program, which C<try> can't catch. If what's awaited is ready already,
+nothing goes wrong, so a quick test can pass with the mistake in it.
+Name the value, as above, or copy it to a C<my>.
+
 A stage after this one sees each result's own original, as the stages
 keep each value's place with it, even when the results come out of
 order, as C<in_futures_as_ready>'s do.
