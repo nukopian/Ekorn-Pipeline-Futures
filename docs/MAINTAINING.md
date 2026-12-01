@@ -60,18 +60,6 @@ distribution's name in place of Ekorn-Pipeline's. What differs:
   branch,** `main` since 2026-11-30, and `develop` before. If GitHub
   can't be reached it writes `master`: put it back to `branch=main`
   before committing `README.md`.
-- **Installed in other libraries:** Iain had the distribution installed
-  in the `ekorn-pipeline` and `dbix-squirrel-2` libraries, from this
-  working copy, before its first release. Until then, install it there
-  again after a change, from a clean, committed working copy, and tell
-  DBIx-Squirrel's session. The install builds in this working copy, and
-  leaves `blib/`, `Build` and `_build_params` behind, which the command
-  removes: Devel::Cover would cover `blib/`'s copy rather than `lib/`,
-  so `scripts/coverage` won't run while it's here.
-
-  ```sh
-  perlbrew exec --with perl-5.36.3@dbix-squirrel-2 cpanm -n --reinstall . && rm -rf blib Build _build_params
-  ```
 
 - **`main` is protected by a ruleset,** not by the classic branch
   protection Ekorn-Pipeline's `main` has, as 2026-0064's D14 says. Its rules
